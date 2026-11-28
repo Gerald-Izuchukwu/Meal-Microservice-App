@@ -5,3 +5,7 @@ nginx.conf
 .terraform/              
 *.tfstate                
 *.tfstate.*              
+# macOS system files
+*DS_Store
+**/.DS_Store
+../.DS_Store

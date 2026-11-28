@@ -147,6 +147,15 @@ resource "aws_vpc_security_group_ingress_rule" "delivery_from_nginx" {
   ip_protocol                  = "tcp"
 }
 
+#order service should also be able to call delivery via SQS, so we will add an ingress rule for that as well
+resource "aws_vpc_security_group_ingress_rule" "delivery_from_order" {
+  security_group_id            = aws_security_group.delivery_sg.id
+  referenced_security_group_id = aws_security_group.order_sg.id
+  from_port                    = var.delivery_port
+  to_port                      = var.delivery_port
+  ip_protocol                  = "tcp"
+}
+
 resource "aws_vpc_security_group_egress_rule" "delivery_egress" {
   security_group_id = aws_security_group.delivery_sg.id
   cidr_ipv4         = "0.0.0.0/0"

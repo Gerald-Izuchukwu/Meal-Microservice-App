@@ -9,6 +9,34 @@ variable "private_subnet_ids" {
   type = list(string)
 }
 
-variable "ecs_security_group_id" {
+variable "auth_sg_id" {
+  type = string
+}
+
+variable "product_sg_id" {
+  type = string
+}
+
+variable "order_sg_id" {
+  type = string
+}
+
+variable "delivery_sg_id" {
+  type = string
+}
+
+variable "nginx_sg_id" {
+  type = string
+}
+
+variable "target_group_arn" {
+  type = string
+}
+
+variable "public_subnet_ids" {
+  type = list(string)
+}
+
+variable "ecs_task_role_arn" {
   type = string
 }

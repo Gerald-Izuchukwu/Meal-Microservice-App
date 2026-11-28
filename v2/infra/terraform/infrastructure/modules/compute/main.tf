@@ -26,9 +26,10 @@ resource "aws_ecs_task_definition" "meal_app_auth_service_task" {
   family                   = "meal_app_auth_service_task"
   container_definitions    = file("${path.module}/json_data/auth.json")
   execution_role_arn       = var.ecs_task_execution_role_arn
+  task_role_arn            = var.ecs_task_role_arn
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "256"
+  cpu                      = "512"
   memory                   = "512"
 
 }
@@ -37,9 +38,10 @@ resource "aws_ecs_task_definition" "meal_app_product_service_task" {
   family                   = "meal_app_product_service_task"
   container_definitions    = file("${path.module}/json_data/product.json")
   execution_role_arn       = var.ecs_task_execution_role_arn
+  task_role_arn            = var.ecs_task_role_arn
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "256"
+  cpu                      = "512"
   memory                   = "512"
 }
 
@@ -47,9 +49,10 @@ resource "aws_ecs_task_definition" "meal_app_delivery_service_task" {
   family                   = "meal_app_delivery_service_task"
   container_definitions    = file("${path.module}/json_data/delivery.json")
   execution_role_arn       = var.ecs_task_execution_role_arn
+  task_role_arn            = var.ecs_task_role_arn
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = "256"
+  cpu                      = "512"
   memory                   = "512"
 }
 
@@ -57,12 +60,22 @@ resource "aws_ecs_task_definition" "meal_app_order_service_task" {
   family                   = "meal_app_order_service_task"
   container_definitions    = file("${path.module}/json_data/order.json")
   execution_role_arn       = var.ecs_task_execution_role_arn
+  task_role_arn            = var.ecs_task_role_arn
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = "512"
+  memory                   = "512"
+}
+
+resource "aws_ecs_task_definition" "meal_app_nginx_service_task" {
+  family                   = "meal_app_nginx_service_task"
+  container_definitions    = file("${path.module}/json_data/nginx.json")
+  execution_role_arn       = var.ecs_task_execution_role_arn
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
   memory                   = "512"
 }
-
 
 resource "aws_service_discovery_private_dns_namespace" "mealapp" {
   name = "mealapp.local"
@@ -70,6 +83,7 @@ resource "aws_service_discovery_private_dns_namespace" "mealapp" {
   vpc = var.vpc_id
 
   tags = {
+    Name    = "mealapp.local private dns namespace"
     Project = "meal-app"
   }
 }
@@ -145,7 +159,7 @@ resource "aws_ecs_service" "user_auth" {
 
   network_configuration {
     subnets          = var.private_subnet_ids
-    security_groups  = [var.ecs_security_group_id]
+    security_groups  = [var.auth_sg_id]
     assign_public_ip = false
   }
 
@@ -164,7 +178,7 @@ resource "aws_ecs_service" "product" {
 
   network_configuration {
     subnets          = var.private_subnet_ids
-    security_groups  = [var.ecs_security_group_id]
+    security_groups  = [var.product_sg_id]
     assign_public_ip = false
   }
 
@@ -183,7 +197,7 @@ resource "aws_ecs_service" "order" {
 
   network_configuration {
     subnets          = var.private_subnet_ids
-    security_groups  = [var.ecs_security_group_id]
+    security_groups  = [var.order_sg_id]
     assign_public_ip = false
   }
 
@@ -202,11 +216,33 @@ resource "aws_ecs_service" "delivery" {
 
   network_configuration {
     subnets          = var.private_subnet_ids
-    security_groups  = [var.ecs_security_group_id]
+    security_groups  = [var.delivery_sg_id]
     assign_public_ip = false
   }
 
   service_registries {
     registry_arn = aws_service_discovery_service.delivery.arn
+  }
+}
+
+resource "aws_ecs_service" "nginx" {
+  name            = "nginx-service"
+  cluster         = aws_ecs_cluster.meal-app-ecs-cluster.id
+  task_definition = aws_ecs_task_definition.meal_app_nginx_service_task.arn
+  desired_count   = 1
+  launch_type     = "FARGATE"
+
+  health_check_grace_period_seconds = 60
+
+  network_configuration {
+    subnets          = var.public_subnet_ids
+    security_groups  = [var.nginx_sg_id]
+    assign_public_ip = true
+  }
+
+  load_balancer {
+    target_group_arn = var.target_group_arn
+    container_name   = "nginx"
+    container_port   = 80
   }
 }

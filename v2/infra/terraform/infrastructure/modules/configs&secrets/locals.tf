@@ -5,13 +5,6 @@ locals {
   # ---------------------------------------------------------
 
   general_parameters = {
-
-    RABBITMQ_CONNECTION_STRING = var.rabbitmq_connection_string
-    RABBITMQ_DEFAULT_USER      = var.rabbitmq_default_user
-    RABBITMQ_DEFAULT_PASS      = var.rabbitmq_default_pass
-    RABBITMQ_DEFAULT_HOST      = var.rabbitmq_default_host
-    RABBITMQ_DEFAULT_PORT      = var.rabbitmq_default_port
-
     MONGO_DB_USERNAME = var.mongo_db_username
     MONGO_DB_HOST     = var.mongo_db_host
     MONGO_DB_PASSWORD = var.doc_db_password
@@ -33,10 +26,7 @@ locals {
       PORT          = var.auth_port
       AUTH_HOST     = var.auth_host
       MONGO_DB_NAME = var.auth_db_name
-
-      AWS_SecretAccessKey   = var.aws_secret_access_key
-      AWS_SecretAccessKeyId = var.aws_secret_access_key_id
-      AWS_Region            = var.aws_region
+      AWS_Region    = var.aws_region
 
       GMAIL_PASS = var.gmail_pass
       GMAIL_USER = var.gmail_user

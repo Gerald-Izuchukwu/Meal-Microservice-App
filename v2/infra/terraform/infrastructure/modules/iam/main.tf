@@ -52,7 +52,8 @@ resource "aws_iam_role_policy" "ecs_ses_policy" {
         Action = [
           "ses:SendEmail",
           "ses:SendRawEmail",
-          "ses:ListIdentities"
+          "ses:ListIdentities",
+          "ses:GetIdentityVerificationAttributes",
         ]
         Resource = "*"
       }
@@ -74,6 +75,8 @@ resource "aws_iam_role_policy" "ecs_sqs_policy" {
           "sqs:DeleteMessage",
           "sqs:GetQueueAttributes",
           "sqs:GetQueueUrl",
+          "sqs:ListQueues",
+          "sqs:ChangeMessageVisibility",
         ]
         Resource = "*"
       }

@@ -16,3 +16,7 @@ output "docdb_cluster_resource_id" {
 output "docdb_cluster_arn" {
   value = aws_docdb_cluster.meal_app_cluster.arn
 }
+
+output "reader_endpoint" {
+  value = aws_docdb_cluster.meal_app_cluster.reader_endpoint
+}

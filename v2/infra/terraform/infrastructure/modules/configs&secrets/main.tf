@@ -11,11 +11,8 @@ resource "aws_ssm_parameter" "auth" {
   value = each.value
 
   type = contains([
-    "RABBITMQ_CONNECTION_STRING",
-    "RABBITMQ_DEFAULT_PASS",
     "JWT_ACCESS_TOKEN_SECRET",
     "JWT_REFRESH_TOKEN",
-    "AWS_SecretAccessKey",
     "GMAIL_PASS"
   ], each.key) ? "SecureString" : "String"
 
@@ -36,8 +33,6 @@ resource "aws_ssm_parameter" "product" {
 
   name = "/meal-app/product/${each.key}"
   type = contains([
-    "RABBITMQ_CONNECTION_STRING",
-    "RABBITMQ_DEFAULT_PASS",
     "JWT_ACCESS_TOKEN_SECRET",
     "JWT_REFRESH_TOKEN"
   ], each.key) ? "SecureString" : "String"
@@ -60,8 +55,6 @@ resource "aws_ssm_parameter" "order" {
 
   name = "/meal-app/order/${each.key}"
   type = contains([
-    "RABBITMQ_CONNECTION_STRING",
-    "RABBITMQ_DEFAULT_PASS",
     "JWT_ACCESS_TOKEN_SECRET",
     "JWT_REFRESH_TOKEN"
   ], each.key) ? "SecureString" : "String"
@@ -85,8 +78,6 @@ resource "aws_ssm_parameter" "delivery" {
 
   name = "/meal-app/delivery/${each.key}"
   type = contains([
-    "RABBITMQ_CONNECTION_STRING",
-    "RABBITMQ_DEFAULT_PASS",
     "JWT_ACCESS_TOKEN_SECRET",
     "JWT_REFRESH_TOKEN"
   ], each.key) ? "SecureString" : "String"

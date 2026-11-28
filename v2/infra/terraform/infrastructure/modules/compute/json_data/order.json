@@ -1,12 +1,12 @@
 [
 {
     "name"     : "meal-app_order-service",
-    "image "   : "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_orderservice:latest",
-    "cpu   "   : 512,
-    "memory" : 1024,
-    "essential " : true,
-    "portMappings " : [{
-        "containerPort " : 9600,
+    "image"   : "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_orderservice:latest",
+    "cpu"   : 256,
+    "memory" : 512,
+    "essential" : true,
+    "portMappings" : [{
+        "containerPort" : 9600,
         "hostPort      " : 9600,
         "protocol      " : "tcp"
     }],
@@ -20,7 +20,7 @@
         }
     },
 
-    "secret" : [
+    "secrets" : [
         {
             "name" : "PORT",
             "valueFrom" : "aws_ssm_parameter.port.arn"
