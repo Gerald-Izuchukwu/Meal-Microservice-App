@@ -23,10 +23,10 @@ locals {
   auth_parameters = merge(
     local.general_parameters,
     {
-      PORT          = var.auth_port
-      AUTH_HOST     = var.auth_host
-      MONGO_DB_NAME = var.auth_db_name
-      AWS_Region    = var.aws_region
+      PORT              = var.auth_port
+      AUTH_SERVICE_HOST = "localhost"
+      MONGO_DB_NAME     = var.auth_db_name
+      AWS_Region        = var.aws_region
 
       GMAIL_PASS = var.gmail_pass
       GMAIL_USER = var.gmail_user
@@ -41,18 +41,15 @@ locals {
   product_parameters = merge(
     local.general_parameters,
     {
-      PORT          = var.product_port
-      PRODUCT_HOST  = var.product_host
-      MONGO_DB_NAME = var.product_db_name
+      PORT                 = var.product_port
+      PRODUCT_SERVICE_HOST = var.product_host
+      MONGO_DB_NAME        = var.product_db_name
 
       ORDER_SERVICE_PORT = var.order_port
       ORDER_SERVICE_HOST = var.order_host
 
       DELIVERY_SERVICE_PORT = var.delivery_port
       DELIVERY_SERVICE_HOST = var.delivery_host
-
-      AUTH_SERVICE_HOST = var.auth_host
-      AUTH_SERVICE_PORT = var.auth_port
     }
   )
 
@@ -73,9 +70,6 @@ locals {
 
       DELIVERY_SERVICE_PORT = var.delivery_port
       DELIVERY_SERVICE_HOST = var.delivery_host
-
-      AUTH_SERVICE_HOST = var.auth_host
-      AUTH_SERVICE_PORT = var.auth_port
     }
   )
 
@@ -96,9 +90,6 @@ locals {
 
       PRODUCT_SERVICE_PORT = var.product_port
       PRODUCT_SERVICE_HOST = var.product_host
-
-      AUTH_SERVICE_HOST = var.auth_host
-      AUTH_SERVICE_PORT = var.auth_port
     }
   )
 }

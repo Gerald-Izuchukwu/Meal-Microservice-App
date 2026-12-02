@@ -78,7 +78,7 @@ resource "aws_iam_role_policy" "ecs_sqs_policy" {
           "sqs:ListQueues",
           "sqs:ChangeMessageVisibility",
         ]
-        Resource = "*"
+        Resource = var.sqs_queue_arns
       }
     ]
   })

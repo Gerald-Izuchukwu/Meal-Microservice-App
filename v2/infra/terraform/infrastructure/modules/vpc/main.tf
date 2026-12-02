@@ -82,6 +82,8 @@ resource "aws_nat_gateway" "MealAppNatGateway" {
   allocation_id = aws_eip.MealAppEIP.id
   subnet_id     = aws_subnet.public[0].id
 
+  depends_on = [aws_internet_gateway.MealAppInternetGateway]
+
   tags = {
     Name        = "Meal App NAT Gateway"
     Environment = "Production"
@@ -90,6 +92,8 @@ resource "aws_nat_gateway" "MealAppNatGateway" {
 
 resource "aws_eip" "MealAppEIP" {
   domain = "vpc"
+
+  depends_on = [aws_internet_gateway.MealAppInternetGateway]
 
   tags = {
     Name        = "Meal App EIP"
@@ -101,8 +105,8 @@ resource "aws_route_table" "MealAppPrivateRouteTable" {
   vpc_id = aws_vpc.MealAppVpc.id
 
   route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_nat_gateway.MealAppNatGateway.id
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.MealAppNatGateway.id
   }
 }
 

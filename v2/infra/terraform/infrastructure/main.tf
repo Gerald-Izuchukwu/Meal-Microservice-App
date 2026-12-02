@@ -1,3 +1,11 @@
+locals {
+  namespace     = "mealapp.local"
+  auth_host     = "auth.${local.namespace}"
+  product_host  = "product.${local.namespace}"
+  order_host    = "order.${local.namespace}"
+  delivery_host = "delivery.${local.namespace}"
+}
+
 module "configs_and_secrets" {
   source                  = "./modules/configs&secrets"
   doc_db_password         = var.doc_db_password
@@ -10,18 +18,22 @@ module "configs_and_secrets" {
   auth_port               = var.auth_port
   gmail_pass              = var.gmail_pass
   auth_db_name            = var.auth_db_name
-  auth_host               = var.auth_host
+  auth_host               = local.auth_host
   product_port            = var.product_port
   product_db_name         = var.product_db_name
-  product_host            = var.product_host
+  product_host            = local.product_host
   order_port              = var.order_port
-  order_host              = var.order_host
+  order_host              = local.order_host
   order_db_name           = var.order_db_name
   delivery_port           = var.delivery_port
   delivery_db_name        = var.delivery_db_name
-  delivery_host           = var.delivery_host
+  delivery_host           = local.delivery_host
   aws_region              = var.aws_region
   gmail_user              = var.gmail_user
+}
+
+module "cloud_watch" {
+  source = "./modules/cloudwatch"
 }
 
 module "vpc" {
@@ -42,7 +54,8 @@ module "security_groups" {
 }
 
 module "iam" {
-  source = "./modules/iam"
+  source         = "./modules/iam"
+  sqs_queue_arns = values(module.sqs.queue_arns)
 }
 
 module "documentdb" {
@@ -52,6 +65,10 @@ module "documentdb" {
   cluster_port            = var.cluster_port
   doc_db_sg_id            = module.security_groups.docdb_sg_id
   db_subnet_ids           = module.vpc.db_subnet_ids
+}
+
+module "sqs" {
+  source = "./modules/SQS"
 }
 
 # module "compute" {
