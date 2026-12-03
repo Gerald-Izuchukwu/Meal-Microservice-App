@@ -27,7 +27,6 @@ locals {
       PORT              = var.auth_port
       AUTH_SERVICE_HOST = "localhost"
       MONGO_DB_NAME     = var.auth_db_name
-      AWS_Region        = var.aws_region
 
       GMAIL_PASS = var.gmail_pass
       GMAIL_USER = var.gmail_user
