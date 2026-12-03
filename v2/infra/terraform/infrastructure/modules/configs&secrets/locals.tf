@@ -13,6 +13,7 @@ locals {
 
     JWT_ACCESS_TOKEN_SECRET = var.jwt_access_token_secret
     JWT_REFRESH_TOKEN       = var.jwt_refresh_token
+    AWS_REGION              = var.aws_region
   }
 
 
@@ -30,6 +31,8 @@ locals {
 
       GMAIL_PASS = var.gmail_pass
       GMAIL_USER = var.gmail_user
+
+      SQS_USER_QUEUE_URL = var.sqs_queue_urls["USER"]
     }
   )
 
@@ -50,6 +53,9 @@ locals {
 
       DELIVERY_SERVICE_PORT = var.delivery_port
       DELIVERY_SERVICE_HOST = var.delivery_host
+
+      SQS_ORDER_QUEUE_URL   = var.sqs_queue_urls["ORDER"]   # product sends orders
+      SQS_PRODUCT_QUEUE_URL = var.sqs_queue_urls["PRODUCT"] # product receives replies
     }
   )
 
@@ -70,6 +76,10 @@ locals {
 
       DELIVERY_SERVICE_PORT = var.delivery_port
       DELIVERY_SERVICE_HOST = var.delivery_host
+
+      SQS_ORDER_QUEUE_URL    = var.sqs_queue_urls["ORDER"]    # order receives
+      SQS_PRODUCT_QUEUE_URL  = var.sqs_queue_urls["PRODUCT"]  # order replies
+      SQS_DELIVERY_QUEUE_URL = var.sqs_queue_urls["DELIVERY"] # order forwards
     }
   )
 
@@ -88,8 +98,9 @@ locals {
       ORDER_SERVICE_PORT = var.order_port
       ORDER_SERVICE_HOST = var.order_host
 
-      PRODUCT_SERVICE_PORT = var.product_port
-      PRODUCT_SERVICE_HOST = var.product_host
+      PRODUCT_SERVICE_PORT   = var.product_port
+      PRODUCT_SERVICE_HOST   = var.product_host
+      SQS_DELIVERY_QUEUE_URL = var.sqs_queue_urls["DELIVERY"]
     }
   )
 }

@@ -1,52 +1,39 @@
 [
-{
-    "name"     : "meal-app_delivery-service",
-    "image"   : "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_deliveryservice:latest",
-    "cpu"   : 256,
-    "memory" : 512,
-    "essential" : true,
-    "portMappings" : [{
-        "containerPort" : 9603,
-        "hostPort"      : 9603,
-        "protocol      " : "tcp"
-    }],
-
-    "logConfiguration" : {
-        "logDriver" : "awslogs",
-        "options" : {
-            "awslogs-group"         : "/ecs/meal-app/delivery-service",
-            "awslogs-region"        : "us-east-1",
-            "awslogs-stream-prefix" : "ecs"
-        }
+  {
+    "name": "meal-app_delivery-service",
+    "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_deliveryservice:latest",
+    "essential": true,
+    "cpu": 256,
+    "memory": 512,
+    "portMappings": [
+      { "containerPort": 9603, "protocol": "tcp" }
+    ],
+    "healthCheck": {
+      "command": ["CMD-SHELL", "curl -f http://localhost:9603/meal-api/v2/delivery/health || exit 1"],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
     },
-
-    "secrets" : [
-        {
-            "name" : "PORT",
-            "valueFrom" : "aws_ssm_parameter.port.arn"
-        },
-        {
-            "name" : "AWS_REGION",
-            "valueFrom" : "aws_ssm_parameter.aws_region.arn"
-        },
-        {
-            "name" : "GMAIL_USER",
-            "valueFrom" : "aws_ssm_parameter.gmail_user.arn"
-        },
-        {
-            "name" : "GMAIL_PASS",
-            "valueFrom" : "aws_secretsmanager_secret.gmail_password.arn"
-        },
-        {
-            "name" : "DOCDB_PASSWORD",
-            "valueFrom" : "aws_secretsmanager_secret.meal_app_docdb_password.arn"
-        },
-        {
-            "name" : "JWT_ACCESS_SECRET",
-            "valueFrom" : "aws_secretsmanager_secret.meal_app_jwt_access_secret.arn"
-        }
-        
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "/ecs/meal-app/delivery-service",
+        "awslogs-region": "us-east-1",
+        "awslogs-stream-prefix": "ecs"
+      }
+    },
+    "secrets": [
+      { "name": "PORT",                    "valueFrom": "/meal-app/delivery/PORT" },
+      { "name": "AWS_REGION",              "valueFrom": "/meal-app/delivery/AWS_REGION" },
+      { "name": "MONGO_DB_USERNAME",       "valueFrom": "/meal-app/delivery/MONGO_DB_USERNAME" },
+      { "name": "MONGO_DB_PASSWORD",       "valueFrom": "/meal-app/delivery/MONGO_DB_PASSWORD" },
+      { "name": "MONGO_DB_HOST",           "valueFrom": "/meal-app/delivery/MONGO_DB_HOST" },
+      { "name": "MONGO_DB_NAME",           "valueFrom": "/meal-app/delivery/MONGO_DB_NAME" },
+      { "name": "DB_POST_MESSAGE",         "valueFrom": "/meal-app/delivery/DB_POST_MESSAGE" },
+      { "name": "JWT_ACCESS_TOKEN_SECRET", "valueFrom": "/meal-app/delivery/JWT_ACCESS_TOKEN_SECRET" },
+      { "name": "JWT_REFRESH_TOKEN",       "valueFrom": "/meal-app/delivery/JWT_REFRESH_TOKEN" },
+      { "name": "SQS_DELIVERY_QUEUE_URL",  "valueFrom": "/meal-app/delivery/SQS_DELIVERY_QUEUE_URL" }
     ]
-
-}
+  }
 ]

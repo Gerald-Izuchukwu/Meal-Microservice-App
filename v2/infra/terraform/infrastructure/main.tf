@@ -30,6 +30,7 @@ module "configs_and_secrets" {
   delivery_host           = local.delivery_host
   aws_region              = var.aws_region
   gmail_user              = var.gmail_user
+  sqs_queue_urls          = module.sqs.queue_urls
 }
 
 module "cloud_watch" {

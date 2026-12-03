@@ -30,6 +30,9 @@ variable "delivery_port" {}
 variable "delivery_db_name" {}
 variable "delivery_host" {}
 
+variable "sqs_queue_urls" {
+  type = map(string)
+}
 
 
 

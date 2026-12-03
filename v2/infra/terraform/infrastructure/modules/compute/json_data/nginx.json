@@ -1,16 +1,27 @@
-[{
-  "name": "nginx",
-  "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/ecom/nginx:latest",
-  "essential": true,
-  "cpu": 256,
-  "memory": 256,
-  "portMappings": [{ "containerPort": 80, "protocol": "tcp" }],
-  "logConfiguration": {
-    "logDriver": "awslogs",
-    "options": {
-      "awslogs-group": "/ecs/meal-app/nginx",
-      "awslogs-region": "us-east-1",
-      "awslogs-stream-prefix": "ecs"
+[
+  {
+    "name": "nginx",
+    "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_nginx:latest",
+    "essential": true,
+    "cpu": 256,
+    "memory": 512,
+    "portMappings": [
+      { "containerPort": 80, "protocol": "tcp" }
+    ],
+    "healthCheck": {
+      "command": ["CMD-SHELL", "wget -q --spider http://localhost/health || exit 1"],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 10
+    },
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "/ecs/meal-app/nginx",
+        "awslogs-region": "us-east-1",
+        "awslogs-stream-prefix": "ecs"
+      }
     }
   }
-}]
+]
