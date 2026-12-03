@@ -5,10 +5,8 @@ const morgan = require('morgan')
 const cors = require('cors')
 const app = express()
 const connectDB = require('./database/db')
-const rabbitConnect = require('./rabbitConnect')
 const FoodRouter = require('./routes/foodRoutes')
 connectDB()
-rabbitConnect()
 
 // middlewares
 app.use(express.static('public'));
@@ -19,13 +17,13 @@ app.use(express.urlencoded({extended: false}))
 app.use(express.json())
 //mounting routers
 
-app.get('/meal-api/v1/food/health', (req, res)=>{
+app.get('/meal-api/v2/food/health', (req, res)=>{
     res.status(200).json({
         status: "success",
         message: "Product Service is running"
     })
 })
-app.use('/meal-api/v1/food/', FoodRouter)
+app.use('/meal-api/v2/food/', FoodRouter)
 
 const PORT = process.env.PORT || 9601
 app.listen(PORT, ()=>{

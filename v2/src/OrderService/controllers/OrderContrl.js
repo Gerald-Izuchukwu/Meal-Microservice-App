@@ -1,9 +1,6 @@
 const fs = require('fs')
 const Order = require('../models/OrderModel')
-const rabbitConnect = require('../rabbitConnect')
-const axios = require('axios').default
-const DELIVERY_SERVICE_HOST = process.env.DELIVERY_SERVICE_HOST || "localhost"
-const DELIVERY_SERVICE_PORT = process.env.DELIVERY_SERVICE_PORT || 9603
+const { sendToProduct, sendToDelivery } = require('../order.sqs')
 
 const calcDeliveryTime = (timestamp, hoursToAdd, minutesToAdd)=>{
     const newDate = new Date(timestamp)
@@ -14,64 +11,30 @@ const calcDeliveryTime = (timestamp, hoursToAdd, minutesToAdd)=>{
 }
 
 
-const placeOrder = async(req, res)=>{
-    try {
-        const orderArray = []
-        await rabbitConnect().then((channel)=>{
-            channel.consume("ORDER", data=>{
-                const {dataToSend} = JSON.parse(data.content)
-                const {food, timestamp} = dataToSend
-                const user = req.body.user
-                const estimatedDeliveryTime = calcDeliveryTime(timestamp, 1, 45)
-                console.log(estimatedDeliveryTime)
-                console.log('Consuming ORDER Queue')
-                let totalPrice = 0
-                for(let i=0; i<food.length; i++){
-                    totalPrice += food[i].price
-                }
-    
-                const order = {
-                    food,
-                    address: "userAddress", // Correct this later to be the main user address
-                    user, 
-                    takeOut: true,
-                    paymentOnDelivery: false,
-                    totalPrice,
-                    estimatedDeliveryTime: estimatedDeliveryTime.toString(),
-                    delivered: false,
-                    isCanceled: false,
-                    isAssigned: false,
-                    assignedTo: 'none'
-
-                }
-                orderArray.push(order)
-                Order.create(order).then((data)=>{ 
-                    console.log('Sending to PRODUCT Queue');
-                    channel.sendToQueue("PRODUCT", Buffer.from(JSON.stringify({data})))
-                })
-
-                channel.ack(data)
-            })
-            
-            setTimeout(()=>{
-                channel.close()
-            }, 2000)
-        })
-        await rabbitConnect().then((channel)=>{
-            const order = orderArray[0]
-            channel.sendToQueue('DELIVERY', Buffer.from(JSON.stringify({order})))
-            console.log('Sending To DELIVERY queue')
-        }).then(()=>{   
-            if (!req.headers.authorization) {
-                return res.status(401).json({ error: "Authorization header is missing" });
-            }                     
-            axios.post(`http://${DELIVERY_SERVICE_HOST}:${DELIVERY_SERVICE_PORT}/meal-api/v1/delivery/saveOrder`, {}, {headers: {Authorization: req.headers.authorization}})
-        })
-
-    } catch (error) {
-        console.log("error");
-        return res.status(500).send('Internal Server Error ')    
+// queue-driven now: called by the ORDER consumer (started in app.js), no longer an HTTP handler
+const handleOrderMessage = async({dataToSend, user, correlationId})=>{
+    const {food, timestamp} = dataToSend
+    const estimatedDeliveryTime = calcDeliveryTime(timestamp, 1, 45)
+    let totalPrice = 0
+    for(let i=0; i<food.length; i++){
+        totalPrice += food[i].price
     }
+    const order = {
+        food,
+        address: "userAddress", // Correct this later to be the main user address
+        user, 
+        takeOut: true,
+        paymentOnDelivery: false,
+        totalPrice,
+        estimatedDeliveryTime: estimatedDeliveryTime.toString(),
+        delivered: false,
+        isCanceled: false,
+        isAssigned: false,
+        assignedTo: 'none'
+    }
+    const created = await Order.create(order)
+    await sendToDelivery({order})                       // delivery service creates the Delivery record
+    await sendToProduct({data: created, correlationId}) // reply to the waiting buyFood request
 }
 
 
@@ -215,7 +178,7 @@ module.exports = {
     updateOrder, 
     deleteOrder, 
     deleteAllOrders, 
-    placeOrder, 
+    handleOrderMessage, 
     receivedOrder,
     getPendingOrder
 }

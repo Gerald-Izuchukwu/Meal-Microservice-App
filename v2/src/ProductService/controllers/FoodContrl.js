@@ -1,15 +1,23 @@
 // const Food = require('../models/FoodModel')
 const fs = require('fs')
 const {Soup, Swallow, SingleFood, Snacks, Drinks, Dish, Protien, Food, Cart} = require('../models/FoodModel')
-const rabbitConnect = require('../rabbitConnect')
-const axios = require('axios').default
-const ORDER_SERVICE_HOST = process.env.ORDER_SERVICE_HOST || "localhost"
-const ORDER_SERVICE_PORT = process.env.ORDER_SERVICE_PORT || 9600
+const crypto = require('crypto')
+const { sendOrder, startReplyConsumer } = require('../product.sqs')
+
+// replies from the order service come back on the PRODUCT queue, matched by correlationId
+const pending = new Map()
+startReplyConsumer(({correlationId, data})=>{
+    const p = pending.get(correlationId)
+    if(p){ clearTimeout(p.t); pending.delete(correlationId); p.resolve(data) }
+})
+const waitForReply = (id, ms = 25000)=> new Promise((resolve)=>{
+    const t = setTimeout(()=>{ pending.delete(id); resolve(null) }, ms)
+    pending.set(id, {resolve, t})
+})
 
 const buyFood =async(req, res)=>{
     try {
         const {ids} = req.body;
-        const createdOrderArray = []
         const soup = await Soup.find({_id: {$in: ids}})
         const swallow = await Swallow.find({_id: {$in: ids}})
         const snacks = await Snacks.find({_id: {$in: ids}})
@@ -27,39 +35,13 @@ const buyFood =async(req, res)=>{
             ...drinks,
         ]
         const dataToSend = {food, timestamp: Date.now()}
-        // res.json(food)
-        await rabbitConnect().then((channel)=>{
-            channel.sendToQueue("ORDER", Buffer.from(JSON.stringify({dataToSend})))//later we add userEmail from req.user.email
-            console.log("sending food to ORDER queue")
-            return
-        }).then(()=>{
-            
-            axios.post(`http://${ORDER_SERVICE_HOST}:${ORDER_SERVICE_PORT}/meal-api/v1/order/placeOrder`, 
-                { user: req.user.email },  
-                { 
-                  headers: { 
-                    Authorization: req.headers.authorization  
-                  }
-                }
-            ).catch((err)=>{console.log(err.message);})
-        })
-
-        rabbitConnect().then((channel)=>{
-            channel.consume("PRODUCT", (data)=>{
-                console.log("consuming PRODUCT Queue")
-                const createdOrder =  JSON.parse(data.content)
-                createdOrderArray.push(createdOrder)
-                console.log(JSON.parse(data.content));
-                channel.ack(data)
-            })
-            setTimeout(()=>{
-                channel.close()
-                return res.status(200).json(createdOrderArray[0])
-
-            }, 2000)
-        })
-
-
+        const correlationId = crypto.randomUUID()
+        const reply = waitForReply(correlationId)      // register BEFORE sending
+        await sendOrder({dataToSend, user: req.user.email, correlationId})
+        console.log("sent food to ORDER queue")
+        const data = await reply
+        if(!data) return res.status(202).json({msg: "Order received, still processing"})
+        return res.status(200).json({data})            // same shape as before: {data: order}
     } catch (error) {
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)

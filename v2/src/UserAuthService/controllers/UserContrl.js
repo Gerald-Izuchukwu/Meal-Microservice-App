@@ -1,7 +1,7 @@
 const User = require('../models/UserModel')
 const jwt = require('jsonwebtoken')
 const bcrypt = require('bcryptjs')
-const rabbitConnect = require('../rabbitConnect')
+const { sendUser, receiveUsers, deleteUser } = require('../auth.sqs')
 const access_secret = process.env.JWT_ACCESS_TOKEN_SECRET
 const refresh_secret = process.env.JWT_REFRESH_TOKEN
 const { listIdentities, checkVerifiedEmail} = require('../utils/aws')
@@ -25,39 +25,26 @@ const register = async(req, res)=>{
         const user = {
             name, email, password, role
         }
-        // console.log(user)   //delete this block as it repeats in the service on line 42-45
-        await rabbitConnect().then((channel)=>{
-            channel.sendToQueue("USER", Buffer.from(JSON.stringify({user})))
-            console.log('Sending user to USER queue');
-            return
-        })
 
         const result = await registerServiceWithAWS(user)
-        // const result = await registerServiceWithNodeMailer(user)
         console.log('Full result:', JSON.stringify(result, null, 2))
-        if(result.success){
-            if(result.emailVerificationRequired){
-                console.log(user)
-                await rabbitConnect().then((channel)=>{
-                    channel.sendToQueue("USER", Buffer.from(JSON.stringify({user})))
-                    console.log('Sending user to USER queue');
-                    return
-                })
-                return res.status(200).send('A confirmation link has been sent to your email')
-            }
-            else if(!(result.emailVerificationRequired)){ //if the user's email is already verfied and it is not in the database, just proceed to create the user profile
-                return res.status(200).send('You can now login ')
-            }
-        }else if(!(result.success)){    
+        if(!result.success){
             return res.status(400).send('There was an error in creating this user')
         }
+        // ONE send to the USER queue (the old code sent twice). saveuser persists it once the email is verified
+        await sendUser(user)
+        console.log('Sent user to USER queue')
+        if(result.emailVerificationRequired){
+            return res.status(200).send('A confirmation link has been sent to your email')
+        }
+        return res.status(200).send('You can now login ')
     }catch(error){
         console.log(error);
         return res.status(500).send('Internal server Error '+ error)
     }
 }
 
-// GET /saveuser — just calls POST /saveuser internally and forwards the response
+// GET /saveuser - just calls POST /saveuser internally and forwards the response
 const callSaveUser = async (req, res) => {
   try {
     const result = await axios.post(
@@ -71,52 +58,33 @@ const callSaveUser = async (req, res) => {
   }
 };
 
-// POST /saveuser — pulls ONE message from queue, checks verification, saves or requeues
+// POST /saveuser - reads pending users from SQS, saves the verified ones, deletes only after a successful save.
+// Unverified messages are left alone: they become visible again after the visibility timeout.
 const saveUser = async (req, res) => {
-  let channel;
   try {
-    channel = await rabbitConnect();
+    const msgs = await receiveUsers({ max: 10, wait: 5, visibility: 30 });
+    if (!msgs.length) return res.status(404).json({ msg: "No user in queue" });
 
-    channel.get("USER", { noAck: false }, async (err, msg) => {
-      if (err) {
-        return res.status(500).json({ error: err.message });
-      }
-
-      if (!msg) {
-        await channel.close();
-        return res.status(404).json({ msg: "No user in queue" });
-      }
-
+    const identities = await listIdentities();
+    let saved = 0;
+    for (const { receiptHandle, user } of msgs) {
+      const { email } = user;
+      const isVerified = identities.includes(email) && await checkVerifiedEmail(email);
+      if (!isVerified) continue;
       try {
-        const { user } = JSON.parse(msg.content.toString());
-        const { email } = user;
-
-        const identities = await listIdentities();
-        const isVerified = await checkVerifiedEmail(email);
-
-        if (!identities.includes(email) || !isVerified) {
-          channel.nack(msg, false, true);
-          await channel.close();
-          return res.status(400).json({ msg: "User not verified", user });
-        }
-
         await User.create(user);
-        channel.ack(msg);
-        await channel.close();
-        console.log(`User saved: ${email}`);
-        return res.status(201).json({ msg: "User saved", user });
-
-      } catch (parseError) {
-        console.error(parseError);
-        channel.nack(msg, false, true);
-        try { await channel.close(); } catch {}
-        return res.status(500).json({ error: parseError.message });
+      } catch (e) {
+        // duplicate = already saved by an earlier delivery of the same message
+        if (!(e.code === 11000 || /already exists|duplicate/i.test(e.message))) throw e;
       }
-    });
-
+      await deleteUser(receiptHandle);
+      saved++;
+      console.log(`User saved: ${email}`);
+    }
+    if (!saved) return res.status(400).json({ msg: "User not verified" });
+    return res.status(201).json({ msg: `${saved} user(s) saved` });
   } catch (error) {
     console.error(error);
-    if (channel) try { await channel.close(); } catch {}
     return res.status(500).json({ error: "Internal server error: " + error.message });
   }
 };

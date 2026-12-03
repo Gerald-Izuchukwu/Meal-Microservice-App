@@ -1,19 +1,5 @@
 const Delivery = require('../models/Delivery')
-const amqp = require('amqplib')
-const amqpServer = `amqp://${process.env.RABBITMQ_DEFAULT_USER}:${process.env.RABBITMQ_DEFAULT_PASS}@${process.env.RABBITMQ_DEFAULT_HOST}:${process.env.RABBITMQ_DEFAULT_PORT}` || process.env.RABBITMQ_CONNECTION_STRING
-
-
-const rabbitConnect = async()=>{
-    try {
-        const connection = await amqp.connect(amqpServer)
-        console.log(amqpServer)
-        const channel = await connection.createChannel()
-        channel.assertQueue('DELIVERY')
-        return channel
-    } catch (error) {
-        console.log(error)
-    }
-}
+const { consumeDeliveries } = require('../delivery.sqs')
 
 const getPendingOrder = async(req, res)=>{
     try {
@@ -56,27 +42,19 @@ const acceptToDeliverOrder = async(req, res)=>{
 
 }
 
-async function startDeliveryConsumer() {
-    const channel = await rabbitConnect();
-    channel.consume("DELIVERY", async (data) => {
+function startDeliveryConsumer() {
+    consumeDeliveries(async ({ order }) => {
         console.log("Consuming from DELIVERY queue");
-
-        const { order } = JSON.parse(data.content);
         const { paymentOnDelivery, estimatedDeliveryTime, assignedTo, delivered, address } = order;
-
-        const delivery = {
+        await Delivery.create({
             Order: order,
             PaymentOnDelivery: paymentOnDelivery,
             EstimatedDeliveryTime: estimatedDeliveryTime,
             DeliveredBy: assignedTo,
             Address: address,
             Delivered: delivered,
-        };
-
-        await Delivery.create(delivery);
+        });
         console.log("Delivery Saved to Database");
-
-        channel.ack(data);
     });
 }
 
