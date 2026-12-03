@@ -31,6 +31,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.9-rc-management
+    platform: linux/amd64
     container_name: rabbitmq
     restart: always
     networks:
@@ -90,6 +91,21 @@ services:
       timeout: 10s
       retries: 5
       start_period: 30s
+
+  seeder:
+    image: gerald22/meal_api_productservice:1
+    container_name: product-seeder
+    restart: "no"
+    networks:
+      - mynetwork
+    env_file:
+      - ./ProductService/config.env
+    command: ["node", "seeder.js", "-i"]
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      product-service:
+        condition: service_started
 
   user-auth-service:
     image: gerald22/meal_api_authservice:1

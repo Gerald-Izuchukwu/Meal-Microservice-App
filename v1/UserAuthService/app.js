@@ -30,15 +30,13 @@ app.get('/meal-api/v1/auth/health', (req, res)=>{
     })
 })
 
-//mounting routers
 app.use('/meal-api/v1/auth/', UserRouter)
-app.get('./', (res, req)=>{
-    req.redirect()
+app.get('./', (req, res)=>{
+    res.redirect()
 
 })
 
 const PORT = process.env.PORT || 9602
-// const PORT2 = process.env.PORT2
 app.listen(PORT, ()=>{
     console.log(`User-Auth Service Server is running on ${PORT},`);
 })

@@ -9,3 +9,6 @@ nginx.conf
 *DS_Store
 **/.DS_Store
 ../.DS_Store
+*.plan*.plan
+*.tfplan
+*plan
