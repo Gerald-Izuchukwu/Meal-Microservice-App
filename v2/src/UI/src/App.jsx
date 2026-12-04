@@ -100,7 +100,7 @@ function AuthModal({ mode, onClose, onSuccess }) {
     try {
       const data = await loginApi({ email: form.email, password: form.password });
       const tok = data.token || data.accessToken || data.access_token || data.data?.token || data.data?.accessToken;
-      const usr = data.user || data.data?.user || { email: form.email };
+      const usr = data.payload || data.user || data.data?.user || { email: form.email };
       if (!tok) throw new Error("No token in response. Keys: " + Object.keys(data).join(", "));
       storeToken(tok); storeUser(usr);
       onSuccess(usr, tok);
@@ -311,7 +311,7 @@ function DeliveryPanel({ token }) {
     <div style={{ padding: "20px 20px 100px" }}>
       <div style={{ fontFamily: "Fraunces, serif", fontSize: 20, fontWeight: 700, color: "#0D3D2B", marginBottom: 4 }}>Delivery queue</div>
       <div style={{ fontFamily: "Inter", fontSize: 12, color: "#9CA3AF", marginBottom: 16 }}>
-        <code style={{ fontSize: 11, background: "#F3F4F6", padding: "1px 5px", borderRadius: 4 }}>GET /meal-api/v1/delivery/getPendingOrder</code>
+        <code style={{ fontSize: 11, background: "#F3F4F6", padding: "1px 5px", borderRadius: 4 }}>GET /meal-api/v2/delivery/getPendingOrder</code>
       </div>
       <ErrorBanner msg={error} onDismiss={() => setError("")} />
       <SuccessBanner msg={success} />
@@ -458,12 +458,13 @@ export default function App() {
   function onAuthSuccess(userData, tok) {
     storeToken(tok); storeUser(userData);
     setUser(userData); setToken(tok); setModal(null);
+    if (userData.role === "delivery-agent") setView("delivery");
   }
 
   async function handleLogout() {
     try { if (activeToken) await logoutApi(activeToken); } catch {}
-    clearToken(); clearUser();
-    setUser(null); setToken(null); setCart([]);
+    clearToken(); clearUser(); clearLocalOrders(); setOrders([]);
+    setUser(null); setToken(null); setCart([]); setView("menu")
   }
 
   return (
@@ -529,9 +530,12 @@ export default function App() {
         <div style={{ display: "flex", background: "#fff", borderBottom: "1px solid #EDE9E3", position: "sticky", top: 64, zIndex: 99 }}>
           {[
             { key: "menu",     label: "Menu" },
-            { key: "cart",     label: `Cart${cartCount ? ` (${cartCount})` : ""}` },
-            { key: "orders",   label: "My orders" },
-            ...(isAgent ? [{ key: "delivery", label: "Deliveries" }] : []),
+            ...(isAgent
+              ? [{ key: "delivery", label: "Deliveries" }]
+              : [
+                  { key: "cart",   label: `Cart${cartCount ? ` (${cartCount})` : ""}` },
+                  { key: "orders", label: "My orders" },
+                ]),
           ].map(t => (
             <button key={t.key} onClick={() => setView(t.key)}
               style={{ flex: 1, padding: "12px 6px", border: "none", borderBottom: view === t.key ? "2.5px solid #E8A020" : "2.5px solid transparent", background: "none", fontFamily: "Inter", fontWeight: 600, fontSize: 12, color: view === t.key ? "#0D3D2B" : "#9CA3AF", cursor: "pointer" }}>
@@ -580,7 +584,7 @@ export default function App() {
                   </div>
                 </div>
                 <div style={{ background: "#FFF7ED", border: "1px solid #FED7AA", borderRadius: 10, padding: "10px 14px", marginTop: 10, fontFamily: "Inter", fontSize: 12, color: "#7C2D12", lineHeight: 1.6 }}>
-                  <strong>v2 flow:</strong> <code>POST /meal-api/v1/food/buy-food</code> → SQS ORDER queue → Order service → reply on the SQS PRODUCT queue, matched by correlation ID
+                  <strong>v2 flow:</strong> <code>POST /meal-api/v2/food/buy-food</code> → SQS ORDER queue → Order service → reply on the SQS PRODUCT queue, matched by correlation ID
                 </div>
                 <ErrorBanner msg={orderError} onDismiss={() => setOrderError("")} />
                 <button onClick={handlePlaceOrder} disabled={placingOrder} style={btnAmber(placingOrder)}>

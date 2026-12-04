@@ -1,5 +1,4 @@
 global-bundle.pem
-nginx.conf
 *.tfvars
 
 .terraform/              
@@ -12,3 +11,8 @@ nginx.conf
 *.plan*.plan
 *.tfplan
 *plan
+local-test/
+smoke-test.sh
+docker-compose.local.yml
+.env.local.example
+install.sh

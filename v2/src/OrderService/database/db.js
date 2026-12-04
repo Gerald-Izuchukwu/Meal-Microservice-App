@@ -14,7 +14,7 @@ const connectDB = async ()=>{
             retryWrites: false,
             ...tlsOptions
         })
-        console.log(`database connected on ${MONGO_URI}`);
+            console.log(`database connected on ${process.env.MONGO_DB_HOST}`);
 
     } catch (error) {
         console.log(error);

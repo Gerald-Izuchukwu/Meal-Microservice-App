@@ -48,7 +48,7 @@ const register = async(req, res)=>{
 const callSaveUser = async (req, res) => {
   try {
     const result = await axios.post(
-      `http://${authHost}:${PORT}/meal-api/v1/auth/saveuser`
+      `http://${authHost}:${PORT}/meal-api/v2/auth/saveuser`
     );
     return res.status(result.status).json(result.data);
   } catch (error) {
@@ -115,7 +115,7 @@ const login = async(req, res)=>{
                 }
             )
             res.status(200).json({access_token, payload})
-            // return res.redirect(200, 'http://localhost:9601/meal-api/v1/food/home-page') // for local development
+            // return res.redirect(200, 'http://localhost:9601/meal-api/v2/food/home-page') // for local development
         }
         
     } catch (error) {
