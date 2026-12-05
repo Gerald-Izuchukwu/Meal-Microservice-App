@@ -1,4 +1,5 @@
-// Same-origin by default: the ALB serves the UI and routes /meal-api/* to the nginx gateway.
+// Same-origin by default: on AWS the ALB serves the UI and routes /meal-api/v2/* to the services by path
+// (locally the nginx gateway in docker-compose does the same).
 const BASE = import.meta.env.VITE_API_BASE_URL || "";
 
 export function getToken()    { return sessionStorage.getItem("v2_token") || null; }

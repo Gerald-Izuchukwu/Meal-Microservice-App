@@ -38,10 +38,6 @@ variable "delivery_port" {
 variable "delivery_db_name" {
   default = "delivery_db"
 }
-variable "nginx_port" {
-  default = 80
-}
-
 variable "aws_account_id" {
   type = string
 }

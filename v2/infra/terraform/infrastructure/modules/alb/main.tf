@@ -14,9 +14,29 @@ resource "aws_lb" "MealAppALB" {
   }
 }
 
-resource "aws_lb_target_group" "MealAppALBTargetGroup" {
-  name                 = "meal-app-alb-tg"
-  port                 = 80
+# ── Target groups: one per public service. The ALB routes by path straight to the tasks (no gateway). ──
+# The order service has no target group: it only consumes from SQS and is never reachable from outside.
+locals {
+  services = {
+    auth     = { port = var.auth_port, health = "/meal-api/v2/auth/health" }
+    product  = { port = var.product_port, health = "/meal-api/v2/food/health" }
+    delivery = { port = var.delivery_port, health = "/meal-api/v2/delivery/health" }
+    ui       = { port = var.ui_port, health = "/health" }
+  }
+
+  # Same prefixes the nginx gateway used (location /meal-api/v2/<x>/), forwarded unchanged: the services
+  # mount their routers on these full paths. Anything else falls through to the UI (default action).
+  path_rules = {
+    auth     = { priority = 10, path = "/meal-api/v2/auth/*" }
+    product  = { priority = 20, path = "/meal-api/v2/food/*" }
+    delivery = { priority = 30, path = "/meal-api/v2/delivery/*" }
+  }
+}
+
+resource "aws_lb_target_group" "service" {
+  for_each             = local.services
+  name                 = "meal-app-${each.key}-tg"
+  port                 = each.value.port
   protocol             = "HTTP"
   vpc_id               = var.vpc_id
   target_type          = "ip"
@@ -27,11 +47,13 @@ resource "aws_lb_target_group" "MealAppALBTargetGroup" {
     unhealthy_threshold = 3
     timeout             = 5
     interval            = 30
-    path                = "/health"
+    path                = each.value.health
     matcher             = "200-299"
   }
 }
+
 # http only use this block
+# Idle timeout stays at the 60 s ALB default: buy-food waits up to 25 s for the order reply.
 resource "aws_lb_listener" "MealAppALBListenerHTTP" {
   load_balancer_arn = aws_lb.MealAppALB.arn
   port              = 80
@@ -39,7 +61,24 @@ resource "aws_lb_listener" "MealAppALBListenerHTTP" {
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.MealAppALBTargetGroup.arn
+    target_group_arn = aws_lb_target_group.service["ui"].arn
+  }
+}
+
+resource "aws_lb_listener_rule" "api" {
+  for_each     = local.path_rules
+  listener_arn = aws_lb_listener.MealAppALBListenerHTTP.arn
+  priority     = each.value.priority
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service[each.key].arn
+  }
+
+  condition {
+    path_pattern {
+      values = [each.value.path]
+    }
   }
 }
 
@@ -54,7 +93,7 @@ resource "aws_lb_listener" "MealAppALBListenerHTTP" {
 
 #     default_action {
 #         type = "forward"
-#         target_group_arn = aws_lb_target_group.MealAppALBTargetGroup.arn
+#         target_group_arn = aws_lb_target_group.service["ui"].arn
 #     }
 # }
 

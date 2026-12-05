@@ -87,21 +87,6 @@ resource "aws_ecs_task_definition" "meal_app_order_service_task" {
   }
 }
 
-resource "aws_ecs_task_definition" "meal_app_nginx_service_task" {
-  family                   = "meal_app_nginx_service_task"
-  container_definitions    = file("${path.module}/json_data/nginx.json")
-  execution_role_arn       = var.ecs_task_execution_role_arn
-  requires_compatibilities = ["FARGATE"]
-  network_mode             = "awsvpc"
-  cpu                      = "256"
-  memory                   = "512"
-
-  runtime_platform {
-    operating_system_family = "LINUX"
-    cpu_architecture        = "ARM64"
-  }
-}
-
 resource "aws_service_discovery_private_dns_namespace" "mealapp" {
   name = "mealapp.local"
 
@@ -182,6 +167,15 @@ resource "aws_ecs_service" "user_auth" {
   desired_count   = 1
   launch_type     = "FARGATE"
 
+  # The ALB health check needs time while the container starts and connects to DocumentDB.
+  health_check_grace_period_seconds = 60
+
+  load_balancer {
+    target_group_arn = var.target_group_arns["auth"]
+    container_name   = "meal-app_auth-service"
+    container_port   = 9602
+  }
+
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.auth_sg_id]
@@ -200,6 +194,14 @@ resource "aws_ecs_service" "product" {
   desired_count   = 1
   launch_type     = "FARGATE"
 
+  # The ALB health check needs time while the container starts and connects to DocumentDB.
+  health_check_grace_period_seconds = 60
+
+  load_balancer {
+    target_group_arn = var.target_group_arns["product"]
+    container_name   = "meal-app_product-service"
+    container_port   = 9601
+  }
 
   network_configuration {
     subnets          = var.private_subnet_ids
@@ -219,7 +221,6 @@ resource "aws_ecs_service" "order" {
   desired_count   = 1
   launch_type     = "FARGATE"
 
-
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.order_sg_id]
@@ -238,6 +239,14 @@ resource "aws_ecs_service" "delivery" {
   desired_count   = 1
   launch_type     = "FARGATE"
 
+  # The ALB health check needs time while the container starts and connects to DocumentDB.
+  health_check_grace_period_seconds = 60
+
+  load_balancer {
+    target_group_arn = var.target_group_arns["delivery"]
+    container_name   = "meal-app_delivery-service"
+    container_port   = 9603
+  }
 
   network_configuration {
     subnets          = var.private_subnet_ids
@@ -247,28 +256,6 @@ resource "aws_ecs_service" "delivery" {
 
   service_registries {
     registry_arn = aws_service_discovery_service.delivery.arn
-  }
-}
-
-resource "aws_ecs_service" "nginx" {
-  name            = "nginx-service"
-  cluster         = aws_ecs_cluster.meal-app-ecs-cluster.id
-  task_definition = aws_ecs_task_definition.meal_app_nginx_service_task.arn
-  desired_count   = 1
-  launch_type     = "FARGATE"
-
-  health_check_grace_period_seconds = 60
-
-  network_configuration {
-    subnets          = var.public_subnet_ids
-    security_groups  = [var.nginx_sg_id]
-    assign_public_ip = true
-  }
-
-  load_balancer {
-    target_group_arn = var.target_group_arn
-    container_name   = "nginx"
-    container_port   = 80
   }
 }
 
@@ -310,6 +297,15 @@ resource "aws_ecs_service" "ui" {
   task_definition = aws_ecs_task_definition.meal_app_ui_service_task.arn
   desired_count   = 1
   launch_type     = "FARGATE"
+
+  # The ALB health check needs time while the container starts and connects to DocumentDB.
+  health_check_grace_period_seconds = 60
+
+  load_balancer {
+    target_group_arn = var.target_group_arns["ui"]
+    container_name   = "meal-app_ui"
+    container_port   = 80
+  }
 
   network_configuration {
     subnets          = var.private_subnet_ids

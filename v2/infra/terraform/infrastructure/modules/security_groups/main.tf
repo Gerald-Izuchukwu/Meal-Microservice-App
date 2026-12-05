@@ -32,31 +32,7 @@ resource "aws_vpc_security_group_egress_rule" "meal_app_alb_egress" {
   ip_protocol       = "-1"
 }
 
-# ── Nginx SG — accepts traffic only from ALB ─────────────────────────────────
-resource "aws_security_group" "nginx_sg" {
-  name   = "meal-app-nginx-sg"
-  vpc_id = var.vpc_id
-  tags = {
-    Name        = "Meal App Nginx SG",
-    Environment = "Production"
-  }
-}
-
-resource "aws_vpc_security_group_ingress_rule" "nginx_from_alb" {
-  security_group_id            = aws_security_group.nginx_sg.id
-  referenced_security_group_id = aws_security_group.meal_app_alb_sg.id
-  from_port                    = var.nginx_port
-  to_port                      = var.nginx_port
-  ip_protocol                  = "tcp"
-}
-
-resource "aws_vpc_security_group_egress_rule" "nginx_egress" {
-  security_group_id = aws_security_group.nginx_sg.id
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "-1"
-}
-
-# ── UI service SG — accepts HTTP only from Nginx ─────────────────────────────
+# ── UI service SG — accepts HTTP only from the ALB ───────────────────────────
 resource "aws_security_group" "ui_sg" {
   name   = "meal-app-ui-sg"
   vpc_id = var.vpc_id
@@ -66,9 +42,9 @@ resource "aws_security_group" "ui_sg" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "ui_from_nginx" {
+resource "aws_vpc_security_group_ingress_rule" "ui_from_alb" {
   security_group_id            = aws_security_group.ui_sg.id
-  referenced_security_group_id = aws_security_group.nginx_sg.id
+  referenced_security_group_id = aws_security_group.meal_app_alb_sg.id
   from_port                    = 80
   to_port                      = 80
   ip_protocol                  = "tcp"
@@ -80,7 +56,7 @@ resource "aws_vpc_security_group_egress_rule" "ui_egress" {
   ip_protocol       = "-1"
 }
 
-# ── Auth service SG — accepts traffic only from Nginx ────────────────────────
+# ── Auth service SG — accepts traffic only from the ALB ──────────────────────
 resource "aws_security_group" "auth_sg" {
   name   = "meal-app-auth-sg"
   vpc_id = var.vpc_id
@@ -90,9 +66,9 @@ resource "aws_security_group" "auth_sg" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "auth_from_nginx" {
+resource "aws_vpc_security_group_ingress_rule" "auth_from_alb" {
   security_group_id            = aws_security_group.auth_sg.id
-  referenced_security_group_id = aws_security_group.nginx_sg.id
+  referenced_security_group_id = aws_security_group.meal_app_alb_sg.id
   from_port                    = var.auth_port
   to_port                      = var.auth_port
   ip_protocol                  = "tcp"
@@ -104,7 +80,7 @@ resource "aws_vpc_security_group_egress_rule" "auth_egress" {
   ip_protocol       = "-1"
 }
 
-# ── Product service SG — accepts traffic from Nginx only ─────────────────────
+# ── Product service SG — accepts traffic from the ALB only ───────────────────
 resource "aws_security_group" "product_sg" {
   name   = "meal-app-product-sg"
   vpc_id = var.vpc_id
@@ -114,9 +90,9 @@ resource "aws_security_group" "product_sg" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "product_from_nginx" {
+resource "aws_vpc_security_group_ingress_rule" "product_from_alb" {
   security_group_id            = aws_security_group.product_sg.id
-  referenced_security_group_id = aws_security_group.nginx_sg.id
+  referenced_security_group_id = aws_security_group.meal_app_alb_sg.id
   from_port                    = var.product_port
   to_port                      = var.product_port
   ip_protocol                  = "tcp"
@@ -152,7 +128,7 @@ resource "aws_vpc_security_group_egress_rule" "order_egress" {
   ip_protocol       = "-1"
 }
 
-# ── Delivery service SG — accepts traffic from Nginx only ────────────────────
+# ── Delivery service SG — accepts traffic from the ALB only ──────────────────
 resource "aws_security_group" "delivery_sg" {
   name   = "meal-app-delivery-sg"
   vpc_id = var.vpc_id
@@ -162,9 +138,9 @@ resource "aws_security_group" "delivery_sg" {
   }
 }
 
-resource "aws_vpc_security_group_ingress_rule" "delivery_from_nginx" {
+resource "aws_vpc_security_group_ingress_rule" "delivery_from_alb" {
   security_group_id            = aws_security_group.delivery_sg.id
-  referenced_security_group_id = aws_security_group.nginx_sg.id
+  referenced_security_group_id = aws_security_group.meal_app_alb_sg.id
   from_port                    = var.delivery_port
   to_port                      = var.delivery_port
   ip_protocol                  = "tcp"

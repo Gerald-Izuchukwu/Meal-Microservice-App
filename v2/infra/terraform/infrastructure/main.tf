@@ -52,8 +52,6 @@ module "security_groups" {
   order_port    = var.order_port
   delivery_port = var.delivery_port
   docdb_port    = var.cluster_port
-  nginx_port    = var.nginx_port
-
 }
 
 module "iam" {
@@ -90,9 +88,7 @@ module "compute" {
   order_sg_id                 = module.security_groups.order_sg_id
   delivery_sg_id              = module.security_groups.delivery_sg_id
   auth_sg_id                  = module.security_groups.auth_sg_id
-  nginx_sg_id                 = module.security_groups.nginx_sg_id
-  public_subnet_ids           = module.vpc.public_subnet_ids
-  target_group_arn            = module.alb.target_group_arn
+  target_group_arns           = module.alb.target_group_arns
   ecs_task_role_arn           = module.iam.ecs_task_role_arn
   ui_sg_id                    = module.security_groups.ui_sg_id
   cognito_client_id           = module.cognito.app_client_id
@@ -105,4 +101,7 @@ module "alb" {
   alb_sg_id         = module.security_groups.alb_sg_id
   certificate_arn   = var.certificate_arn
   aws_account_id    = var.aws_account_id
+  auth_port         = var.auth_port
+  product_port      = var.product_port
+  delivery_port     = var.delivery_port
 }

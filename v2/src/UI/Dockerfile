@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-# VITE_* values are baked in at build time. Empty VITE_API_BASE_URL = same-origin (ALB -> nginx).
+# VITE_* values are baked in at build time. Empty VITE_API_BASE_URL = same-origin (the ALB routes /meal-api by path).
 ARG VITE_API_BASE_URL=""
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build

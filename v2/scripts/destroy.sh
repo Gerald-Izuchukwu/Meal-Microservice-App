@@ -9,7 +9,7 @@ read -r -p "Destroy ALL v2 infrastructure in $REGION? Type 'destroy' to continue
 [ "$a" = destroy ] || { echo aborted; exit 1; }
 
 echo "1) scale services to 0 (clean task shutdown, avoids Cloud Map deregistration hangs)"
-for s in user-auth product order delivery nginx-service ui; do
+for s in user-auth product order delivery ui; do
   aws ecs update-service --cluster "$CLUSTER" --service "$s" --desired-count 0 --region "$REGION" >/dev/null && echo "  $s -> 0" || echo "  $s: could not scale (error above; continuing)"
 done
 sleep 30
