@@ -1,0 +1,8 @@
+# Keep secrets, local files and build noise out of the image.
+# global-bundle.pem is NOT listed: the Dockerfile copies it in (DocumentDB CA).
+node_modules
+*.txt
+config.env
+.env
+*.log
+.git

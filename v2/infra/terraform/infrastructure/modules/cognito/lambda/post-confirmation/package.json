@@ -1,0 +1,9 @@
+{
+  "name": "meal-post-confirmation",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": {
+    "mongodb": "^6.10.0"
+  }
+}

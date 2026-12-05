@@ -6,7 +6,8 @@ import {
   buyFood, addFood, addToCart,
   getLocalOrders, addLocalOrder, clearLocalOrders,
   getDeliveryQueue, acceptOrder, deliveryComplete,
-  setSessionExpiredHandler,
+  setSessionExpiredHandler, setTokenRefreshedHandler,
+  isCognito, cognitoSignUp, cognitoConfirmSignUp, cognitoResendCode, cognitoLogin,
 } from "./api.js";
 
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Inter:wght@400;500;600&display=swap');`;
@@ -70,10 +71,56 @@ function AuthModal({ mode, onClose, onSuccess, notice = "" }) {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState(notice);
   const [success, setSuccess] = useState("");
+  const [code,    setCode]    = useState("");                // Cognito confirmation code
+  const [unconfirmed, setUnconfirmed] = useState(false);     // Cognito: login hit UserNotConfirmedException
+  const cognitoMode = isCognito();
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+
+  // ── Cognito: sign up -> enter emailed code -> back to login ──
+  async function handleCognitoRegister() {
+    setLoading(true); setError(""); setSuccess("");
+    try {
+      await cognitoSignUp({ name: form.name, email: form.email, password: form.password });
+      setCode(""); setStep("code");
+    } catch (e) { setError(e.message); }
+    finally { setLoading(false); }
+  }
+
+  async function handleConfirmCode() {
+    if (!form.email || !code.trim()) { setError("Enter your email and the code."); return; }
+    setLoading(true); setError(""); setSuccess("");
+    try {
+      await cognitoConfirmSignUp(form.email, code.trim());
+      setUnconfirmed(false); setCode(""); setForm(f => ({ ...f, password: "" }));
+      setTab("login"); setStep("form");
+      setSuccess("Email confirmed. You can now log in.");
+    } catch (e) { setError(e.message); }
+    finally { setLoading(false); }
+  }
+
+  async function handleResendCode() {
+    if (!form.email) { setError("Enter your email first."); return; }
+    setLoading(true); setError(""); setSuccess("");
+    try { await cognitoResendCode(form.email); setSuccess(`A new code was sent to ${form.email}.`); }
+    catch (e) { setError(e.message); }
+    finally { setLoading(false); }
+  }
+
+  async function handleCognitoLogin() {
+    setLoading(true); setError(""); setSuccess(""); setUnconfirmed(false);
+    try {
+      const { token, user } = await cognitoLogin(form.email, form.password);
+      onSuccess(user, token);
+    } catch (e) {
+      if (e.code === "UserNotConfirmedException") { setUnconfirmed(true); setError("Your email is not confirmed yet."); }
+      else setError(e.message);
+    }
+    finally { setLoading(false); }
+  }
 
   async function handleRegister() {
     if (!form.name || !form.email || !form.password) { setError("All fields required."); return; }
+    if (cognitoMode) return handleCognitoRegister();
     setLoading(true); setError("");
     try {
       await register({ name: form.name, email: form.email, password: form.password, role: form.role });
@@ -97,6 +144,7 @@ function AuthModal({ mode, onClose, onSuccess, notice = "" }) {
 
   async function handleLogin() {
     if (!form.email || !form.password) { setError("Email and password required."); return; }
+    if (cognitoMode) return handleCognitoLogin();
     setLoading(true); setError("");
     try {
       const data = await loginApi({ email: form.email, password: form.password });
@@ -118,6 +166,27 @@ function AuthModal({ mode, onClose, onSuccess, notice = "" }) {
   }
 
   const H = ({ children }) => <div style={{ fontFamily: "Fraunces, serif", fontSize: 22, fontWeight: 700, color: "#0D3D2B", marginBottom: 16 }}>{children}</div>;
+  const linkStyle = { fontFamily: "Inter", fontSize: 12, color: "#E8A020", textAlign: "center", marginTop: 10, cursor: "pointer" };
+
+  // Cognito: "enter the code we emailed you"
+  if (step === "code") return (
+    <div>
+      <H>Check your email</H>
+      <div style={{ fontFamily: "Inter", fontSize: 14, color: "#6B7280", lineHeight: 1.6, marginBottom: 16 }}>
+        Enter the code we emailed to <strong style={{ color: "#0D3D2B" }}>{form.email || "you"}</strong>.
+      </div>
+      <ErrorBanner msg={error} onDismiss={() => setError("")} />
+      <SuccessBanner msg={success} />
+      {!form.email && <input style={inputStyle} placeholder="Email" type="email" value={form.email} onChange={set("email")} />}
+      <input style={inputStyle} placeholder="Confirmation code" inputMode="numeric" autoComplete="one-time-code" value={code}
+        onChange={e => setCode(e.target.value)} onKeyDown={e => e.key === "Enter" && handleConfirmCode()} />
+      <button style={btnPrimary(loading)} onClick={handleConfirmCode} disabled={loading}>
+        {loading ? <Spinner /> : null}{loading ? "Confirming…" : "Confirm email"}
+      </button>
+      <div style={linkStyle} onClick={() => !loading && handleResendCode()}>Didn't get it? Send a new code</div>
+      <div style={{ ...linkStyle, color: "#9CA3AF" }} onClick={() => { setStep("form"); setTab("login"); setError(""); setSuccess(""); }}>← Back to login</div>
+    </div>
+  );
 
   if (step === "verify" || step === "done") return (
     <div>
@@ -162,11 +231,18 @@ function AuthModal({ mode, onClose, onSuccess, notice = "" }) {
         ))}
       </div>
       <ErrorBanner msg={error} onDismiss={() => setError("")} />
+      {cognitoMode && <SuccessBanner msg={success} />}
+      {cognitoMode && unconfirmed && tab === "login" && (
+        <div style={{ ...linkStyle, marginTop: -4, marginBottom: 10 }} onClick={() => { setError(""); setSuccess(""); setCode(""); setStep("code"); }}>
+          Enter your confirmation code →
+        </div>
+      )}
       {tab === "register" && <input style={inputStyle} placeholder="Full name" value={form.name} onChange={set("name")} />}
       <input style={inputStyle} placeholder="Email" type="email" value={form.email} onChange={set("email")} />
       <input style={inputStyle} placeholder="Password" type="password" value={form.password} onChange={set("password")}
         onKeyDown={e => e.key === "Enter" && (tab === "login" ? handleLogin() : handleRegister())} />
-      {tab === "register" && (
+      {/* Cognito: self sign-up is always a customer (the post-confirmation Lambda assigns "user"); roles are set by an admin */}
+      {tab === "register" && !cognitoMode && (
         <select style={{ ...inputStyle, marginBottom: 10 }} value={form.role} onChange={set("role")}>
           <option value="user">Customer</option>
           <option value="delivery-agent">Delivery agent</option>
@@ -176,7 +252,8 @@ function AuthModal({ mode, onClose, onSuccess, notice = "" }) {
         {loading ? <Spinner /> : null}
         {loading ? (tab === "login" ? "Logging in…" : "Registering…") : (tab === "login" ? "Log in" : "Create account")}
       </button>
-      {tab === "login" && (
+      {/* the legacy reset flow targets the old auth service's users, not Cognito's, so it is hidden in Cognito mode */}
+      {tab === "login" && !cognitoMode && (
         <div style={{ fontFamily: "Inter", fontSize: 12, color: "#E8A020", textAlign: "center", marginTop: 10, cursor: "pointer" }} onClick={() => setTab("forgot")}>
           Forgot password?
         </div>
@@ -394,7 +471,9 @@ export default function App() {
       setUser(null); setToken(null); setCart([]); setOrders([]);
       setView("menu"); setSessionNotice(msg); setModal("auth");
     });
-    return () => setSessionExpiredHandler(null);
+    // Cognito: api.js refreshed the ID token after a 401; use the new one for later calls
+    setTokenRefreshedHandler((tok, u) => { setToken(tok); setUser(u); });
+    return () => { setSessionExpiredHandler(null); setTokenRefreshedHandler(null); };
   }, []);
 
   // ── Load food ──────────────────────────────────────────────────────────────
@@ -477,7 +556,8 @@ export default function App() {
   }
 
   async function handleLogout() {
-    try { if (activeToken) await logoutApi(activeToken); } catch {}
+    // the old auth service's logout only applies to legacy tokens; in Cognito mode the session is just cleared locally
+    try { if (activeToken && !isCognito()) await logoutApi(activeToken); } catch {}
     clearToken(); clearUser(); clearLocalOrders(); setOrders([]);
     setUser(null); setToken(null); setCart([]); setView("menu")
   }

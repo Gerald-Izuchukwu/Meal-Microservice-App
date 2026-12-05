@@ -1,5 +1,4 @@
 // const Food = require('../models/FoodModel')
-const fs = require('fs')
 const {Soup, Swallow, SingleFood, Snacks, Drinks, Dish, Protien, Food, Cart} = require('../models/FoodModel')
 const crypto = require('crypto')
 const { sendOrder, startReplyConsumer } = require('../product.sqs')
@@ -177,10 +176,6 @@ const addToCart = async(req, res)=>{
             return res.send('No items to add to Cart')
         }else{
             const newCart = new Cart({"name": user_id, ids})
-            console.log(newCart);
-            console.log(req.user)
-            
-            fs.writeFileSync("./test.txt", JSON.stringify(req.headers, null, 2))
             const cart = await newCart.save()
             return res.send("item added to cart")
         }

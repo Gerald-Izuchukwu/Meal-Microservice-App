@@ -8,7 +8,6 @@ const getPendingOrder = async(req, res)=>{
             console.log('No pending order at the moment')
             return res.status(400).send("No Pending Order at the moment")
         }
-        console.log(req.user)
         return res.status(200).json({msg: "Here are the pending orders", count: pendingOrder.length, pendingOrder}) // return just the name, phone number and address of order. Order contents should be hidden from the delivery agent
     } catch (error) {
         console.log(error)

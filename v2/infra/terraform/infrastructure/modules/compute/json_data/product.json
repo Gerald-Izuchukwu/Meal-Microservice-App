@@ -36,7 +36,10 @@
       { "name": "ORDER_SERVICE_HOST",      "valueFrom": "/meal-app/product/ORDER_SERVICE_HOST" },
       { "name": "ORDER_SERVICE_PORT",      "valueFrom": "/meal-app/product/ORDER_SERVICE_PORT" },
       { "name": "SQS_ORDER_QUEUE_URL",     "valueFrom": "/meal-app/product/SQS_ORDER_QUEUE_URL" },
-      { "name": "SQS_PRODUCT_QUEUE_URL",   "valueFrom": "/meal-app/product/SQS_PRODUCT_QUEUE_URL" }
+      { "name": "SQS_PRODUCT_QUEUE_URL",   "valueFrom": "/meal-app/product/SQS_PRODUCT_QUEUE_URL" },
+      { "name": "COGNITO_USER_POOL_ID",    "valueFrom": "/meal-app/product/COGNITO_USER_POOL_ID" },
+      { "name": "COGNITO_APP_CLIENT_ID",   "valueFrom": "/meal-app/product/COGNITO_APP_CLIENT_ID" },
+      { "name": "AUTH_MODE",               "valueFrom": "/meal-app/product/AUTH_MODE" }
     ]
   }
 ]

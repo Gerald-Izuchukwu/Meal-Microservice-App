@@ -57,6 +57,7 @@ services:
       <<: [*sqs, *db, *jwt]
       PORT: "9601"
       MONGO_DB_NAME: ProductService          # the seeder also uses this database name
+      AUTH_MODE: legacy                      # HS256 tokens from the local auth service (AWS uses cognito)
     ports: ["9601:9601"]
 
   order:
@@ -75,6 +76,7 @@ services:
       <<: [*sqs, *db, *jwt]
       PORT: "9603"
       MONGO_DB_NAME: DeliveryService
+      AUTH_MODE: legacy                      # HS256 tokens from the local auth service (AWS uses cognito)
     ports: ["9603:9603"]
 
   ui:

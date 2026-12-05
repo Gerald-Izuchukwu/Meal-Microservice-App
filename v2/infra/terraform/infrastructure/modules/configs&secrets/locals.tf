@@ -55,6 +55,10 @@ locals {
 
       SQS_ORDER_QUEUE_URL   = var.sqs_queue_urls["ORDER"]   # product sends orders
       SQS_PRODUCT_QUEUE_URL = var.sqs_queue_urls["PRODUCT"] # product receives replies
+
+      COGNITO_USER_POOL_ID  = var.cognito_user_pool_id
+      COGNITO_APP_CLIENT_ID = var.cognito_app_client_id
+      AUTH_MODE             = "cognito"
     }
   )
 
@@ -100,6 +104,10 @@ locals {
       PRODUCT_SERVICE_PORT   = var.product_port
       PRODUCT_SERVICE_HOST   = var.product_host
       SQS_DELIVERY_QUEUE_URL = var.sqs_queue_urls["DELIVERY"]
+
+      COGNITO_USER_POOL_ID  = var.cognito_user_pool_id
+      COGNITO_APP_CLIENT_ID = var.cognito_app_client_id
+      AUTH_MODE             = "cognito"
     }
   )
 }

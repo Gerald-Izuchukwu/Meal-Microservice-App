@@ -33,7 +33,10 @@
       { "name": "DB_POST_MESSAGE",         "valueFrom": "/meal-app/delivery/DB_POST_MESSAGE" },
       { "name": "JWT_ACCESS_TOKEN_SECRET", "valueFrom": "/meal-app/delivery/JWT_ACCESS_TOKEN_SECRET" },
       { "name": "JWT_REFRESH_TOKEN",       "valueFrom": "/meal-app/delivery/JWT_REFRESH_TOKEN" },
-      { "name": "SQS_DELIVERY_QUEUE_URL",  "valueFrom": "/meal-app/delivery/SQS_DELIVERY_QUEUE_URL" }
+      { "name": "SQS_DELIVERY_QUEUE_URL",  "valueFrom": "/meal-app/delivery/SQS_DELIVERY_QUEUE_URL" },
+      { "name": "COGNITO_USER_POOL_ID",    "valueFrom": "/meal-app/delivery/COGNITO_USER_POOL_ID" },
+      { "name": "COGNITO_APP_CLIENT_ID",   "valueFrom": "/meal-app/delivery/COGNITO_APP_CLIENT_ID" },
+      { "name": "AUTH_MODE",               "valueFrom": "/meal-app/delivery/AUTH_MODE" }
     ]
   }
 ]

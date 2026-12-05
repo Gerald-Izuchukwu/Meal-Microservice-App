@@ -273,8 +273,10 @@ resource "aws_ecs_service" "nginx" {
 }
 
 resource "aws_ecs_task_definition" "meal_app_ui_service_task" {
-  family                   = "meal_app_ui_service_task"
-  container_definitions    = file("${path.module}/json_data/ui.json")
+  family = "meal_app_ui_service_task"
+  container_definitions = templatefile("${path.module}/json_data/ui.json.tftpl", {
+    cognito_client_id = var.cognito_client_id
+  })
   execution_role_arn       = var.ecs_task_execution_role_arn
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"

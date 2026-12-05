@@ -31,6 +31,8 @@ module "configs_and_secrets" {
   aws_region              = var.aws_region
   gmail_user              = var.gmail_user
   sqs_queue_urls          = module.sqs.queue_urls
+  cognito_user_pool_id    = module.cognito.user_pool_id
+  cognito_app_client_id   = module.cognito.app_client_id
 }
 
 module "cloud_watch" {
@@ -68,6 +70,13 @@ module "documentdb" {
   db_subnet_ids           = module.vpc.db_subnet_ids
 }
 
+module "cognito" {
+  source             = "./modules/cognito"
+  vpc_id             = module.vpc.vpc_id
+  private_subnet_ids = module.vpc.private_subnet_ids
+  docdb_sg_id        = module.security_groups.docdb_sg_id
+}
+
 module "sqs" {
   source = "./modules/SQS"
 }
@@ -86,6 +95,7 @@ module "compute" {
   target_group_arn            = module.alb.target_group_arn
   ecs_task_role_arn           = module.iam.ecs_task_role_arn
   ui_sg_id                    = module.security_groups.ui_sg_id
+  cognito_client_id           = module.cognito.app_client_id
 }
 
 module "alb" {

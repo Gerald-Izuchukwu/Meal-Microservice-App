@@ -43,3 +43,8 @@ variable "ecs_task_role_arn" {
 variable "ui_sg_id" {
   type = string
 }
+
+# Cognito app client the UI signs in with (written into the UI container's /config.json)
+variable "cognito_client_id" {
+  type = string
+}

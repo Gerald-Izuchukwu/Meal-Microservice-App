@@ -20,3 +20,7 @@ plan.txt
 tfplan
 apply*.txt
 destroy.txt
+
+# Cognito post-confirmation Lambda build output
+infra/terraform/infrastructure/modules/cognito/lambda/post-confirmation/node_modules/
+infra/terraform/infrastructure/modules/cognito/post-confirmation.zip

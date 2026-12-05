@@ -34,6 +34,10 @@ variable "sqs_queue_urls" {
   type = map(string)
 }
 
-
-
-    
+# cognito (product + delivery verify Cognito ID tokens)
+variable "cognito_user_pool_id" {
+  type = string
+}
+variable "cognito_app_client_id" {
+  type = string
+}
