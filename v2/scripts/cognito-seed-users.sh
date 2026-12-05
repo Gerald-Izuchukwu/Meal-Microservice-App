@@ -18,5 +18,5 @@ mk() { # email name group
 mk cust@test.com  Cust  user
 mk agent@test.com Agent delivery-agent
 mk admin@test.com Admin admin
-echo "Done. Password for all three: $PW"
+echo "Done. All three use the same password: TEST_PASSWORD if set, otherwise the default in this script (not printed)."
 echo "Note: these are created by an admin, so the post-confirmation Lambda does not run for them (no DocumentDB profile record)."

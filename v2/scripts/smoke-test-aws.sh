@@ -1,9 +1,29 @@
 #!/usr/bin/env bash
-# End-to-end test against the deployed ALB. Run after seed-aws.sh.
-# Usage: ./smoke-test-aws.sh            (finds the ALB itself)
-#        GATEWAY=http://some-dns ./smoke-test-aws.sh
+# End-to-end test against the deployed ALB. Signs in through Cognito (USER_PASSWORD_AUTH) and sends the
+# ID token as the Bearer token, because product and delivery verify Cognito ID tokens (AUTH_MODE=cognito).
+#
+# Before the first run after `terraform apply`:
+#   1. ./seed-aws.sh              menu items in DocumentDB
+#   2. ./cognito-seed-users.sh    the Cognito test users cust/agent/admin@test.com in their groups
+#      (or run this script with SEED_USERS=1 to do step 2 first; re-running it is safe)
+#
+# Usage: ./smoke-test-aws.sh                       finds the ALB, user pool and app client itself
+#        SEED_USERS=1 ./smoke-test-aws.sh          create/refresh the Cognito test users first
+#        GATEWAY=http://some-dns COGNITO_USER_POOL_ID=... COGNITO_APP_CLIENT_ID=... ./smoke-test-aws.sh
+#        TEST_PASSWORD=...                         if the users were seeded with a non-default password
+# Passwords and tokens are never printed.
 set -euo pipefail
 REGION=${REGION:-us-east-1}
+HERE=$(cd "$(dirname "$0")" && pwd)
+TF_DIR="$HERE/../infra/terraform/infrastructure"
+POOL_ID=${COGNITO_USER_POOL_ID:-$(cd "$TF_DIR" && terraform output -raw cognito_user_pool_id)}
+CLIENT_ID=${COGNITO_APP_CLIENT_ID:-$(cd "$TF_DIR" && terraform output -raw cognito_app_client_id)}
+PW=${TEST_PASSWORD:-Passw0rd123}   # same default as cognito-seed-users.sh
+export TEST_PASSWORD="$PW"          # so the seed step below uses the same password
+if [ "${SEED_USERS:-0}" = 1 ]; then
+  echo "0) seeding Cognito test users"
+  "$HERE/cognito-seed-users.sh" "$POOL_ID"
+fi
 if [ -z "${GATEWAY:-}" ]; then
   DNS=$(aws elbv2 describe-load-balancers --names meal-app-alb --region "$REGION" --query 'LoadBalancers[0].DNSName' --output text)
   GATEWAY="http://$DNS"
@@ -16,8 +36,8 @@ ok()  { echo "  PASS $1"; pass=$((pass+1)); }
 bad() { echo "  FAIL $1"; fail=$((fail+1)); }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
-echo "1) health through ALB -> nginx -> services"
-[ "$(code "$G/health")" = 200 ] && ok "gateway /health" || bad "gateway /health"
+echo "1) health through the ALB path rules -> services (/health falls through to the UI)"
+[ "$(code "$G/health")" = 200 ] && ok "UI /health (default rule)" || bad "UI /health (default rule)"
 for p in auth food delivery; do
   [ "$(code "$G/meal-api/v2/$p/health")" = 200 ] && ok "$p health" || bad "$p health"
 done
@@ -28,15 +48,36 @@ isapi() { curl -s "$1" | grep -qi '<html'; }
 isapi "$G/meal-api/v1/auth/health" && ok "v1 path not routed to an API" || bad "v1 path still reaches an API"
 isapi "$G/meal-api/v2/order/health" && ok "order service not public" || bad "order service is reachable from outside"
 
-login() { curl -fsS -X POST "$G/meal-api/v2/auth/login" -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"Passw0rd!\"}" | j 'o.access_token'; }
-echo "4) logins and role checks"
-CUST=$(login cust@test.com) && ok "customer login" || { bad "customer login"; exit 1; }
-AGENT=$(login agent@test.com) && ok "agent login" || { bad "agent login"; exit 1; }
-[ "$(code -X POST "$G/meal-api/v2/auth/login" -H 'Content-Type: application/json' -d '{"email":"cust@test.com","password":"wrong"}')" = 401 ] && ok "wrong password -> 401" || bad "wrong password should be 401"
+# Cognito sign-in. Prints only the ID token (captured into a variable, never echoed). Fails if none comes back.
+login() {
+  local t
+  t=$(aws cognito-idp initiate-auth --region "$REGION" --client-id "$CLIENT_ID" --auth-flow USER_PASSWORD_AUTH \
+        --auth-parameters "USERNAME=$1,PASSWORD=$2" --query AuthenticationResult.IdToken --output text 2>/dev/null) || return 1
+  [ -n "$t" ] && [ "$t" != None ] || return 1
+  printf %s "$t"
+}
+echo "4) Cognito logins and role checks"
+CUST=$(login cust@test.com "$PW")   && ok "customer login (Cognito)" || { bad "customer login (seeded? try SEED_USERS=1)"; exit 1; }
+AGENT=$(login agent@test.com "$PW") && ok "agent login (Cognito)"    || { bad "agent login (seeded? try SEED_USERS=1)"; exit 1; }
+ADMIN=$(login admin@test.com "$PW") && ok "admin login (Cognito)"    || { bad "admin login (seeded? try SEED_USERS=1)"; exit 1; }
+# Wrong password: Cognito must refuse with NotAuthorizedException (the error text is checked, not printed).
+if err=$(aws cognito-idp initiate-auth --region "$REGION" --client-id "$CLIENT_ID" --auth-flow USER_PASSWORD_AUTH \
+           --auth-parameters "USERNAME=cust@test.com,PASSWORD=wrong-Passw0rd" --output text 2>&1 >/dev/null); then
+  bad "wrong password was accepted"
+else
+  grep -q NotAuthorizedException <<<"$err" && ok "wrong password -> NotAuthorizedException" || bad "wrong password failed for another reason"
+fi
 IDS=$(curl -fsS "$G/meal-api/v2/food/get-food" | j 'JSON.stringify(Object.values(o.food[0]).flatMap(g=>Object.values(g)).slice(0,2).map(f=>f._id))')
 [ "$IDS" != "[]" ] && [ "$IDS" != "[null,null]" ] && ok "menu has items $IDS" || { bad "menu empty (seed?)"; exit 1; }
-[ "$(code -X POST "$G/meal-api/v2/food/buy-food" -H "Authorization: Bearer $AGENT" -H 'Content-Type: application/json' -d "{\"ids\":$IDS}")" = 403 ] && ok "agent cannot order (403)" || bad "agent order should be 403"
-[ "$(code -X POST "$G/meal-api/v2/food/buy-food" -H 'Content-Type: application/json' -d "{\"ids\":$IDS}")" = 401 ] && ok "no token -> 401" || bad "no token should be 401"
+buy() { code -X POST "$G/meal-api/v2/food/buy-food" -H 'Content-Type: application/json' -d "{\"ids\":$IDS}" "$@"; }
+[ "$(buy -H "Authorization: Bearer $AGENT")" = 403 ] && ok "agent cannot order (403)" || bad "agent order should be 403"
+[ "$(buy -H "Authorization: Bearer $ADMIN")" = 403 ] && ok "admin cannot order (403)" || bad "admin order should be 403"
+[ "$(code "$G/meal-api/v2/delivery/getPendingOrder" -H "Authorization: Bearer $CUST")" = 403 ] && ok "customer cannot see delivery queue (403)" || bad "customer delivery queue should be 403"
+[ "$(buy)" = 401 ] && ok "no token -> 401" || bad "no token should be 401"
+[ "$(buy -H "Authorization: Bearer not-a-jwt")" = 401 ] && ok "garbage token -> 401" || bad "garbage token should be 401"
+# Real ID token with its signature altered: shape is valid, signature is not.
+TAMPERED="${CUST%?}AA"   # last signature char replaced: always differs from the real token
+[ "$(buy -H "Authorization: Bearer $TAMPERED")" = 401 ] && ok "tampered token -> 401" || bad "tampered token should be 401"
 
 echo "5) 4 concurrent orders (SQS request/reply with correlation IDs)"
 for i in 1 2 3 4; do
