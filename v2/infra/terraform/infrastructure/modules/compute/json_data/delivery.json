@@ -1,7 +1,7 @@
 [
   {
     "name": "meal-app_delivery-service",
-    "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_deliveryservice:latest",
+    "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_deliveryservice:v2",
     "essential": true,
     "cpu": 256,
     "memory": 512,

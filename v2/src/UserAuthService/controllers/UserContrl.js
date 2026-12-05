@@ -92,16 +92,15 @@ const saveUser = async (req, res) => {
 const login = async(req, res)=>{
     try {
         const {email, password} = req.body
-        console.log(req.body)
         const user = await User.findOne({email}) 
         if(!user){
             console.log('user does not exist');
-            return res.status(404).send('This email is not registered, please register')
+            return res.status(401).send('Invalid email or password')
         }//this function is just for test, for production, detlete this function and just leave check for incorect pasword
         const passwordMatch = await bcrypt.compare(String(password), user.password)
         if(!passwordMatch){
             console.log('Password doesnt match');
-            return res.status(404).send('Incorrect password')
+            return res.status(401).send('Invalid email or password')
         }else{
             const payload = {
                 email, name:user.name, role: user.role

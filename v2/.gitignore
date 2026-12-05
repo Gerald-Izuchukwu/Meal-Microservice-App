@@ -11,8 +11,12 @@ global-bundle.pem
 *.plan*.plan
 *.tfplan
 *plan
-local-test/
-smoke-test.sh
-docker-compose.local.yml
-.env.local.example
 install.sh
+*.txt
+
+# Terraform output captured by the runbook scripts and keys
+*.pem
+plan.txt
+tfplan
+apply*.txt
+destroy.txt

@@ -6,5 +6,6 @@ variable "log_groups" {
     order    = "/ecs/meal-app/order-service"
     delivery = "/ecs/meal-app/delivery-service"
     nginx    = "/ecs/meal-app/nginx"
+    ui       = "/ecs/meal-app/ui-service"
   }
 }

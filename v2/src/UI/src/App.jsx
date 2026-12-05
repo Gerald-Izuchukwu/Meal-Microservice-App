@@ -6,6 +6,7 @@ import {
   buyFood, addFood, addToCart,
   getLocalOrders, addLocalOrder, clearLocalOrders,
   getDeliveryQueue, acceptOrder, deliveryComplete,
+  setSessionExpiredHandler,
 } from "./api.js";
 
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Inter:wght@400;500;600&display=swap');`;
@@ -62,12 +63,12 @@ const btnAmber   = (loading) => ({ ...btnPrimary(loading), background: loading ?
 
 // ─── AUTH MODAL ──────────────────────────────────────────────────────────────
 
-function AuthModal({ mode, onClose, onSuccess }) {
+function AuthModal({ mode, onClose, onSuccess, notice = "" }) {
   const [tab,     setTab]     = useState(mode);
   const [step,    setStep]    = useState("form");
   const [form,    setForm]    = useState({ name: "", email: "", password: "", role: "user" });
   const [loading, setLoading] = useState(false);
-  const [error,   setError]   = useState("");
+  const [error,   setError]   = useState(notice);
   const [success, setSuccess] = useState("");
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
@@ -186,7 +187,7 @@ function AuthModal({ mode, onClose, onSuccess }) {
 
 // ─── FOOD CARD ───────────────────────────────────────────────────────────────
 
-function FoodCard({ food, onAdd }) {
+function FoodCard({ food, onAdd, showAdd = true }) {
   const [adding, setAdding] = useState(false);
   const handle = async () => {
     setAdding(true);
@@ -215,9 +216,11 @@ function FoodCard({ food, onAdd }) {
               </span>
             )}
           </div>
-          <button onClick={handle} style={{ background: adding ? "#E8A020" : "#0D3D2B", color: "#fff", border: "none", borderRadius: 10, padding: "7px 14px", fontFamily: "Inter", fontWeight: 600, fontSize: 12, cursor: "pointer", transition: "background .3s" }}>
-            {adding ? "Added ✓" : "Add"}
-          </button>
+          {showAdd && (
+            <button onClick={handle} style={{ background: adding ? "#E8A020" : "#0D3D2B", color: "#fff", border: "none", borderRadius: 10, padding: "7px 14px", fontFamily: "Inter", fontWeight: 600, fontSize: 12, cursor: "pointer", transition: "background .3s" }}>
+              {adding ? "Added ✓" : "Add"}
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -381,6 +384,18 @@ export default function App() {
   const isAgent = user?.role === "delivery-agent";
   const isAdmin = user?.role === "admin";
   const activeToken = token || getToken();
+
+  // ── Session expiry ─────────────────────────────────────────────────────────
+  // api.js has already cleared the stored token, user and local orders; reset the
+  // in-memory state and reopen the login modal with the message.
+  const [sessionNotice, setSessionNotice] = useState("");
+  useEffect(() => {
+    setSessionExpiredHandler(msg => {
+      setUser(null); setToken(null); setCart([]); setOrders([]);
+      setView("menu"); setSessionNotice(msg); setModal("auth");
+    });
+    return () => setSessionExpiredHandler(null);
+  }, []);
 
   // ── Load food ──────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -557,7 +572,7 @@ export default function App() {
             ) : (
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 {foods.map((f, i) => (
-                  <FoodCard key={f._id || f.id || i} food={f}
+                  <FoodCard key={f._id || f.id || i} food={f} showAdd={!isAgent}
                     onAdd={activeToken ? handleAddToCart : () => setModal("auth")} />
                 ))}
               </div>
@@ -639,7 +654,7 @@ export default function App() {
         {view === "delivery" && isAgent && <DeliveryPanel token={activeToken} />}
 
         {/* ── Floating cart button ── */}
-        {cartCount > 0 && view === "menu" && (
+        {!isAgent && cartCount > 0 && view === "menu" && (
           <div style={{ position: "fixed", bottom: 22, left: "50%", transform: "translateX(-50%)", width: "calc(100% - 36px)", maxWidth: 444, zIndex: 200 }}>
             <button onClick={() => setView("cart")}
               style={{ width: "100%", padding: "14px 18px", background: "#0D3D2B", color: "#F7F3ED", border: "none", borderRadius: 14, fontFamily: "Inter", fontWeight: 600, fontSize: 14, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", boxShadow: "0 8px 28px rgba(13,61,43,.35)" }}>
@@ -652,8 +667,10 @@ export default function App() {
 
         {/* ── Auth modal ── */}
         {modal === "auth" && (
-          <Modal onClose={() => setModal(null)}>
-            <AuthModal mode="login" onClose={() => setModal(null)} onSuccess={onAuthSuccess} />
+          <Modal onClose={() => { setModal(null); setSessionNotice(""); }}>
+            <AuthModal mode="login" notice={sessionNotice}
+              onClose={() => { setModal(null); setSessionNotice(""); }}
+              onSuccess={(u, t) => { setSessionNotice(""); onAuthSuccess(u, t); }} />
           </Modal>
         )}
 

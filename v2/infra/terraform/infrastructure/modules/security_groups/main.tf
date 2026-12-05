@@ -56,6 +56,29 @@ resource "aws_vpc_security_group_egress_rule" "nginx_egress" {
   ip_protocol       = "-1"
 }
 
+# ── UI service SG — accepts HTTP only from Nginx ─────────────────────────────
+resource "aws_security_group" "ui_sg" {
+  name   = "meal-app-ui-sg"
+  vpc_id = var.vpc_id
+  tags = {
+    Name        = "Meal App UI SG",
+    Environment = "Production"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "ui_from_nginx" {
+  security_group_id            = aws_security_group.ui_sg.id
+  referenced_security_group_id = aws_security_group.nginx_sg.id
+  from_port                    = 80
+  to_port                      = 80
+  ip_protocol                  = "tcp"
+}
+
+resource "aws_vpc_security_group_egress_rule" "ui_egress" {
+  security_group_id = aws_security_group.ui_sg.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "-1"
+}
 
 # ── Auth service SG — accepts traffic only from Nginx ────────────────────────
 resource "aws_security_group" "auth_sg" {

@@ -40,3 +40,6 @@ variable "public_subnet_ids" {
 variable "ecs_task_role_arn" {
   type = string
 }
+variable "ui_sg_id" {
+  type = string
+}

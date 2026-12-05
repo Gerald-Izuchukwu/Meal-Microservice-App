@@ -15,7 +15,12 @@ export function clearLocalOrders() { sessionStorage.removeItem("v2_orders"); }
 
 function authHeader(token) { return token ? { Authorization: `Bearer ${token}` } : {}; }
 
-async function request(method, path, body, token) {
+// Session expiry: App registers a callback; request() calls it when a token-authenticated call returns 401.
+export const SESSION_EXPIRED_MSG = "Session expired, please log in again";
+let onSessionExpired = null;
+export function setSessionExpiredHandler(fn) { onSessionExpired = fn; }
+
+async function request(method, path, body, token, { skipSessionExpiry = false } = {}) {
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: { "Content-Type": "application/json", ...authHeader(token) },
@@ -24,6 +29,12 @@ async function request(method, path, body, token) {
   const text = await res.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }   // some routes reply with plain text
+  // Only a call that sent a token can mean "session expired". Login sends none (and opts out), so a wrong password keeps its own error.
+  if (res.status === 401 && token && !skipSessionExpiry) {
+    clearToken(); clearUser(); clearLocalOrders();
+    if (onSessionExpired) onSessionExpired(SESSION_EXPIRED_MSG);
+    throw new Error(SESSION_EXPIRED_MSG);
+  }
   if (!res.ok) throw new Error(data.message || data.msg || data.error || `Error ${res.status}`);
   if (Array.isArray(data)) return data;
   return { ...data, __status: res.status };
@@ -33,9 +44,10 @@ async function request(method, path, body, token) {
 export const register       = (body)  => request("POST",   "/meal-api/v2/auth/register", body);
 export const callSaveUser   = ()      => request("GET",    "/meal-api/v2/auth/saveuser");
 export const saveUser       = ()      => request("POST",   "/meal-api/v2/auth/saveuser");
-export const login          = (body)  => request("POST",   "/meal-api/v2/auth/login", body);
+export const login          = (body)  => request("POST",   "/meal-api/v2/auth/login", body, null, { skipSessionExpiry: true });
 export const resetPassword  = (body)  => request("POST",   "/meal-api/v2/auth/resetpassword", body);
-export const logoutApi      = (token) => request("DELETE", "/meal-api/v2/auth/logout", null, token);
+// logging out with an expired token should just log out, not show "session expired"
+export const logoutApi      = (token) => request("DELETE", "/meal-api/v2/auth/logout", null, token, { skipSessionExpiry: true });
 
 // FOOD
 export const getFood = async () => {

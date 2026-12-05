@@ -30,7 +30,12 @@ resource "aws_ecs_task_definition" "meal_app_auth_service_task" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "512"
-  memory                   = "512"
+  memory                   = "1024"
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
 
 }
 
@@ -42,7 +47,12 @@ resource "aws_ecs_task_definition" "meal_app_product_service_task" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "512"
-  memory                   = "512"
+  memory                   = "1024"
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
 }
 
 resource "aws_ecs_task_definition" "meal_app_delivery_service_task" {
@@ -53,7 +63,12 @@ resource "aws_ecs_task_definition" "meal_app_delivery_service_task" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "512"
-  memory                   = "512"
+  memory                   = "1024"
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
 }
 
 resource "aws_ecs_task_definition" "meal_app_order_service_task" {
@@ -64,7 +79,12 @@ resource "aws_ecs_task_definition" "meal_app_order_service_task" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "512"
-  memory                   = "512"
+  memory                   = "1024"
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
 }
 
 resource "aws_ecs_task_definition" "meal_app_nginx_service_task" {
@@ -75,6 +95,11 @@ resource "aws_ecs_task_definition" "meal_app_nginx_service_task" {
   network_mode             = "awsvpc"
   cpu                      = "256"
   memory                   = "512"
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
 }
 
 resource "aws_service_discovery_private_dns_namespace" "mealapp" {
@@ -244,5 +269,53 @@ resource "aws_ecs_service" "nginx" {
     target_group_arn = var.target_group_arn
     container_name   = "nginx"
     container_port   = 80
+  }
+}
+
+resource "aws_ecs_task_definition" "meal_app_ui_service_task" {
+  family                   = "meal_app_ui_service_task"
+  container_definitions    = file("${path.module}/json_data/ui.json")
+  execution_role_arn       = var.ecs_task_execution_role_arn
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = "256"
+  memory                   = "512"
+
+  runtime_platform {
+    operating_system_family = "LINUX"
+    cpu_architecture        = "ARM64"
+  }
+}
+
+resource "aws_service_discovery_service" "ui" {
+  name = "ui"
+
+  dns_config {
+    namespace_id = aws_service_discovery_private_dns_namespace.mealapp.id
+
+    dns_records {
+      ttl  = 10
+      type = "A"
+    }
+  }
+
+  health_check_custom_config {}
+}
+
+resource "aws_ecs_service" "ui" {
+  name            = "ui"
+  cluster         = aws_ecs_cluster.meal-app-ecs-cluster.id
+  task_definition = aws_ecs_task_definition.meal_app_ui_service_task.arn
+  desired_count   = 1
+  launch_type     = "FARGATE"
+
+  network_configuration {
+    subnets          = var.private_subnet_ids
+    security_groups  = [var.ui_sg_id]
+    assign_public_ip = false
+  }
+
+  service_registries {
+    registry_arn = aws_service_discovery_service.ui.arn
   }
 }

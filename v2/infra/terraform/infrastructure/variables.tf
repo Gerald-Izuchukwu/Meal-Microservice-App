@@ -41,3 +41,12 @@ variable "delivery_db_name" {
 variable "nginx_port" {
   default = 80
 }
+
+variable "aws_account_id" {
+  type = string
+}
+
+variable "certificate_arn" {
+  type    = string
+  default = ""
+}

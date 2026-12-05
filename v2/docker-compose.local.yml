@@ -1,0 +1,91 @@
+# Local end-to-end test: Mongo + ElasticMQ (SQS-compatible) + 4 services + UI + gateway.
+# Run from v2/:   docker compose -f docker-compose.local.yml up --build
+# Needs global-bundle.pem inside each src/<Service>/ (your Dockerfiles COPY it; it is gitignored).
+
+x-sqs: &sqs
+  AWS_REGION: us-east-1
+  AWS_ENDPOINT_URL_SQS: http://elasticmq:9324     # redirects ONLY the SQS client; SES still goes to real AWS
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-local}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-local}
+  SQS_USER_QUEUE_URL:     http://elasticmq:9324/000000000000/meal-app-user-queue
+  SQS_PRODUCT_QUEUE_URL:  http://elasticmq:9324/000000000000/meal-app-product-queue
+  SQS_ORDER_QUEUE_URL:    http://elasticmq:9324/000000000000/meal-app-order-queue
+  SQS_DELIVERY_QUEUE_URL: http://elasticmq:9324/000000000000/meal-app-delivery-queue
+
+x-db: &db
+  MONGO_DB_USERNAME: root
+  MONGO_DB_PASSWORD: example
+  MONGO_DB_HOST: mongodb
+  DB_POST_MESSAGE: authSource=admin          # no tls=true locally, so db.js skips the DocumentDB CA
+
+x-jwt: &jwt
+  JWT_ACCESS_TOKEN_SECRET: local-access-secret
+  JWT_REFRESH_TOKEN: local-refresh-secret
+
+services:
+  mongodb:
+    image: mongo:7
+    environment: { MONGO_INITDB_ROOT_USERNAME: root, MONGO_INITDB_ROOT_PASSWORD: example }
+    ports: ["27017:27017"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    volumes: ["./local-test/elasticmq.conf:/opt/elasticmq.conf:ro"]
+    ports: ["9324:9324", "9325:9325"]        # 9325 = web UI to watch the queues
+
+  auth:
+    build: ./src/UserAuthService
+    depends_on: { mongodb: { condition: service_healthy }, elasticmq: { condition: service_started } }
+    environment:
+      <<: [*sqs, *db, *jwt]
+      PORT: "9602"
+      MONGO_DB_NAME: UserService
+      AUTH_SERVICE_HOST: localhost
+      GMAIL_USER: ${GMAIL_USER:-example@gmail.com}
+      GMAIL_PASS: ${GMAIL_PASS:-changeme}
+    ports: ["9602:9602"]
+
+  product:
+    build: ./src/ProductService
+    depends_on: { mongodb: { condition: service_healthy }, elasticmq: { condition: service_started } }
+    environment:
+      <<: [*sqs, *db, *jwt]
+      PORT: "9601"
+      MONGO_DB_NAME: ProductService          # the seeder also uses this database name
+    ports: ["9601:9601"]
+
+  order:
+    build: ./src/OrderService
+    depends_on: { mongodb: { condition: service_healthy }, elasticmq: { condition: service_started } }
+    environment:
+      <<: [*sqs, *db, *jwt]
+      PORT: "9600"
+      MONGO_DB_NAME: OrderService
+    ports: ["9600:9600"]
+
+  delivery:
+    build: ./src/DeliveryService
+    depends_on: { mongodb: { condition: service_healthy }, elasticmq: { condition: service_started } }
+    environment:
+      <<: [*sqs, *db, *jwt]
+      PORT: "9603"
+      MONGO_DB_NAME: DeliveryService
+    ports: ["9603:9603"]
+
+  ui:
+    build:
+      context: ./src/UI
+      args: { VITE_API_BASE_URL: "" }        # same-origin through the gateway
+
+  gateway:
+    image: nginx:1.27-alpine
+    depends_on: [auth, product, delivery, ui]
+    volumes:
+      - ./local-test/gateway.local.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./local-test/proxy_params.inc:/etc/nginx/proxy_params.inc:ro
+    ports: ["8084:80"]                       # open http://localhost:8084

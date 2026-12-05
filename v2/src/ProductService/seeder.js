@@ -4,10 +4,13 @@ const mongoose = require('mongoose');
 const dotenv = require('dotenv')
 dotenv.config({path: './config.env'});
 
-// const MONGO_URI = `mongodb://${process.env.MONGO_DB_USERNAME}:${process.env.MONGO_DB_PASSWORD}@${process.env.MONGO_DB_HOST}:27017/ProductService?authSource=admin` || process.env.MONGO_URI_DEV
+const DB_NAME = process.env.MONGO_DB_NAME || 'ProductService';
 const MONGO_URI = process.env.MONGO_DB_USERNAME && process.env.MONGO_DB_HOST
-    ? `mongodb://${process.env.MONGO_DB_USERNAME}:${process.env.MONGO_DB_PASSWORD}@${process.env.MONGO_DB_HOST}:27017/ProductService?authSource=admin`
-    : process.env.MONGO_URI_DEV;
+  ? `mongodb://${process.env.MONGO_DB_USERNAME}:${process.env.MONGO_DB_PASSWORD}@${process.env.MONGO_DB_HOST}:27017/${DB_NAME}?${process.env.DB_POST_MESSAGE || 'authSource=admin'}`
+  : process.env.MONGO_URI_DEV;
+const tlsOptions = process.env.DB_POST_MESSAGE?.includes('tls=true')
+  ? { tls: true, tlsCAFile: '/app/certs/global-bundle.pem' }
+  : {};
 
 const {
   Soup,
@@ -27,13 +30,12 @@ const seederData = JSON.parse(
 // Connect to DB
 const connectDB = async ()=>{
     try {
-        console.log(MONGO_URI);
-        await mongoose.connect(MONGO_URI)
-        console.log(`database connected on ${MONGO_URI}`);
+        await mongoose.connect(MONGO_URI, { retryWrites: false, ...tlsOptions })
+        console.log(`database connected on ${process.env.MONGO_DB_HOST || 'dev uri'} (${DB_NAME})`);
         
 
     } catch (error) {
-        console.error('❌ DB Connection Error:', error);
+        console.error('❌ DB Connection Error:', error.message);
         return error
     }
 }

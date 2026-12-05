@@ -1,7 +1,7 @@
 [
   {
     "name": "nginx",
-    "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_nginx:latest",
+    "image": "058264369379.dkr.ecr.us-east-1.amazonaws.com/meal_api_nginx:v2",
     "essential": true,
     "cpu": 256,
     "memory": 512,

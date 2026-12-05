@@ -72,26 +72,27 @@ module "sqs" {
   source = "./modules/SQS"
 }
 
-# module "compute" {
-#   source                      = "./modules/compute"
-#   ecs_task_execution_role_arn = module.iam.ecs_task_execution_role_arn
-#   vpc_id                      = module.vpc.vpc_id
-#   private_subnet_ids          = module.vpc.private_subnet_ids
-#   product_sg_id               = module.security_groups.product_sg_id
-#   order_sg_id                 = module.security_groups.order_sg_id
-#   delivery_sg_id              = module.security_groups.delivery_sg_id
-#   auth_sg_id                  = module.security_groups.auth_sg_id
-#   nginx_sg_id                 = module.security_groups.nginx_sg_id
-#   public_subnet_ids           = module.vpc.public_subnet_ids
-#   target_group_arn            = module.alb.target_group_arn
-#   ecs_task_role_arn           = module.iam.ecs_task_role_arn
-# }
+module "compute" {
+  source                      = "./modules/compute"
+  ecs_task_execution_role_arn = module.iam.ecs_task_execution_role_arn
+  vpc_id                      = module.vpc.vpc_id
+  private_subnet_ids          = module.vpc.private_subnet_ids
+  product_sg_id               = module.security_groups.product_sg_id
+  order_sg_id                 = module.security_groups.order_sg_id
+  delivery_sg_id              = module.security_groups.delivery_sg_id
+  auth_sg_id                  = module.security_groups.auth_sg_id
+  nginx_sg_id                 = module.security_groups.nginx_sg_id
+  public_subnet_ids           = module.vpc.public_subnet_ids
+  target_group_arn            = module.alb.target_group_arn
+  ecs_task_role_arn           = module.iam.ecs_task_role_arn
+  ui_sg_id                    = module.security_groups.ui_sg_id
+}
 
-# module "alb" {
-#   source            = "./modules/alb"
-#   vpc_id            = module.vpc.vpc_id
-#   public_subnet_ids = module.vpc.public_subnet_ids
-#   alb_sg_id         = module.security_groups.alb_sg_id
-#   certificate_arn   = var.certificate_arn
-#   aws_account_id    = var.aws_account_id
-# }
+module "alb" {
+  source            = "./modules/alb"
+  vpc_id            = module.vpc.vpc_id
+  public_subnet_ids = module.vpc.public_subnet_ids
+  alb_sg_id         = module.security_groups.alb_sg_id
+  certificate_arn   = var.certificate_arn
+  aws_account_id    = var.aws_account_id
+}
