@@ -76,14 +76,15 @@ const getAnOrder = async (req, res)=>{
         const order = await Order.findById(id)
         if(!order){
             console.log('Couldnt find that order');
-            return res.status(400).send("No order found")
+            return res.status(404).send("No order found")
         }
         if(order.user !== req.user.email){
             console.log('Order doesnt belong to the user');
-            return res.status(400).send("No order found")            
+            return res.status(404).send("No order found")            
         }
         return res.status(200).json({order})
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)
     }
@@ -98,18 +99,27 @@ const updateOrder = async(req, res)=>{
         const order = await Order.findById(orderId)
         if(!order){
             console.log('No such order');
-            return res.status(400).send("Order doesnt exist")
+            return res.status(404).send("No order found")
         }
         if(order.user !== req.user.email){
             console.log('Order doesnt belong to the user');
-            return res.status(400).send("No order found")            
+            return res.status(404).send("No order found")            
         }
-        const updatedOrder = await Order.findByIdAndUpdate(orderId, {$set: req.body}, {new: true})
+        // Only these fields may be changed by the customer; everything else in the body is ignored.
+        const body = req.body || {}
+        const allowed = {}
+        if (body.address !== undefined) allowed.address = body.address
+        if (body.isCanceled !== undefined) allowed.isCanceled = body.isCanceled
+        if (!Object.keys(allowed).length) {
+            return res.status(400).send('Nothing to update: only address and isCanceled can be changed')
+        }
+        const updatedOrder = await Order.findByIdAndUpdate(orderId, {$set: allowed}, {new: true, runValidators: true})
         return res.status(201).json({
             msg: "Order Updated",
             Order: updatedOrder
         })
     } catch (error) {
+        if (['CastError', 'ValidationError'].includes(error.name)) return res.status(400).send(error.name === 'CastError' ? `Invalid ${error.path}` : error.message) // bad input -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)
     }
@@ -122,15 +132,16 @@ const deleteOrder = async(req, res)=>{
         const order = await Order.findById(id)
         if(!order){
             console.log('Couldnt find that order');
-            return res.status(400).send("No order found")
+            return res.status(404).send("No order found")
         }
         if(order.user !== req.user.email){
             console.log('Order doesnt belong to the user');
-            return res.status(400).send("No order found")            
+            return res.status(404).send("No order found")            
         }
         await Order.findByIdAndDelete(id)
         return res.status(200).send('Order has been deleted')
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)      
     }
@@ -154,7 +165,8 @@ const receivedOrder = async (req, res) => {
         // Find the order by orderId
         const order = await Order.findById(orderId);
 
-        if (!order) {
+        // a non-owner gets the same 404 as a missing order, so order ids cannot be probed
+        if (!order || order.user !== req.user.email) {
             return res.status(404).json({ message: 'Order not found' });
         }
 
@@ -166,6 +178,7 @@ const receivedOrder = async (req, res) => {
         return res.status(200).json({ message: 'Order has been received therefore marked as completed' });
 
     } catch (error) {
+        if (error.name === 'CastError') return res.status(404).json({ message: 'Order not found' }); // malformed id: same 404 as a missing order
         console.error(error);
         return res.status(500).json({ message: 'Internal Server Error ' + error  });
     }
@@ -173,12 +186,13 @@ const receivedOrder = async (req, res) => {
 
 const getPendingOrder = async(req, res)=>{
     try {
-        const pendingOrder = await Order.find({delivered : false, isCanceled : false})
+        const filter = {delivered : false, isCanceled : false}
+        if (req.user.role !== 'admin') filter.user = req.user.email   // customers only see their own
+        const pendingOrder = await Order.find(filter)
         if(!pendingOrder){
             console.log('No pending order at the moment')
             return res.status(400).send("No Pending Order at the moment")
         }
-        console.log(pendingOrder)
         return res.status(200).json({msg: "Here are the pending orders", pendingOrder})
     } catch (error) {
         console.log(error)
