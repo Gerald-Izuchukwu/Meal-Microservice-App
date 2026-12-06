@@ -46,6 +46,7 @@ services:
       PORT: "9602"
       MONGO_DB_NAME: UserService
       AUTH_SERVICE_HOST: localhost
+      AUTH_MODE: legacy                      # /me and /:id check this service's own HS256 tokens (AWS uses cognito)
       GMAIL_USER: ${GMAIL_USER:-example@gmail.com}
       GMAIL_PASS: ${GMAIL_PASS:-changeme}
     ports: ["9602:9602"]
