@@ -16,16 +16,16 @@ resource "aws_lb" "MealAppALB" {
 
 # ── Target groups: one per public service. The ALB routes by path straight to the tasks (no gateway). ──
 # The order service has no target group: it only consumes from SQS and is never reachable from outside.
+# The UI has no target group either: it is a static site on S3 + CloudFront (modules/static_site).
 locals {
   services = {
     auth     = { port = var.auth_port, health = "/meal-api/v2/auth/health" }
     product  = { port = var.product_port, health = "/meal-api/v2/food/health" }
     delivery = { port = var.delivery_port, health = "/meal-api/v2/delivery/health" }
-    ui       = { port = var.ui_port, health = "/health" }
   }
 
   # Same prefixes the nginx gateway used (location /meal-api/v2/<x>/), forwarded unchanged: the services
-  # mount their routers on these full paths. Anything else falls through to the UI (default action).
+  # mount their routers on these full paths. Anything else gets the default action: a fixed 404.
   path_rules = {
     auth     = { priority = 10, path = "/meal-api/v2/auth/*" }
     product  = { priority = 20, path = "/meal-api/v2/food/*" }
@@ -59,9 +59,15 @@ resource "aws_lb_listener" "MealAppALBListenerHTTP" {
   port              = 80
   protocol          = "HTTP"
 
+  # Only /meal-api/v2/{auth,food,delivery}/* is served (rules below). CloudFront sends the ALB nothing else,
+  # so anything that reaches the default action is a direct hit on the ALB or an unknown path.
   default_action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.service["ui"].arn
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not found"
+      status_code  = "404"
+    }
   }
 }
 

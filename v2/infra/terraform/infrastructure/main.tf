@@ -90,8 +90,6 @@ module "compute" {
   auth_sg_id                  = module.security_groups.auth_sg_id
   target_group_arns           = module.alb.target_group_arns
   ecs_task_role_arn           = module.iam.ecs_task_role_arn
-  ui_sg_id                    = module.security_groups.ui_sg_id
-  cognito_client_id           = module.cognito.app_client_id
 }
 
 module "alb" {
@@ -104,4 +102,12 @@ module "alb" {
   auth_port         = var.auth_port
   product_port      = var.product_port
   delivery_port     = var.delivery_port
+}
+
+# The UI: private S3 bucket + CloudFront (OAC). CloudFront also proxies /meal-api/v2/* to the ALB,
+# so the browser uses one origin. The build is uploaded by scripts/deploy-ui.sh, not by Terraform.
+module "static_site" {
+  source         = "./modules/static_site"
+  aws_account_id = var.aws_account_id
+  alb_dns_name   = module.alb.alb_dns_name
 }

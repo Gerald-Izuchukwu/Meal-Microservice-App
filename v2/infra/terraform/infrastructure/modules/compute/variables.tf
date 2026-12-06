@@ -28,16 +28,7 @@ variable "delivery_sg_id" {
 variable "ecs_task_role_arn" {
   type = string
 }
-variable "ui_sg_id" {
-  type = string
-}
-
-# Cognito app client the UI signs in with (written into the UI container's /config.json)
-variable "cognito_client_id" {
-  type = string
-}
-
-# ALB target group ARN per public service: auth, product, delivery, ui (order has none)
+# ALB target group ARN per public service: auth, product, delivery (order has none)
 variable "target_group_arns" {
   type = map(string)
 }

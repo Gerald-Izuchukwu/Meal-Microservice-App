@@ -32,30 +32,6 @@ resource "aws_vpc_security_group_egress_rule" "meal_app_alb_egress" {
   ip_protocol       = "-1"
 }
 
-# ── UI service SG — accepts HTTP only from the ALB ───────────────────────────
-resource "aws_security_group" "ui_sg" {
-  name   = "meal-app-ui-sg"
-  vpc_id = var.vpc_id
-  tags = {
-    Name        = "Meal App UI SG",
-    Environment = "Production"
-  }
-}
-
-resource "aws_vpc_security_group_ingress_rule" "ui_from_alb" {
-  security_group_id            = aws_security_group.ui_sg.id
-  referenced_security_group_id = aws_security_group.meal_app_alb_sg.id
-  from_port                    = 80
-  to_port                      = 80
-  ip_protocol                  = "tcp"
-}
-
-resource "aws_vpc_security_group_egress_rule" "ui_egress" {
-  security_group_id = aws_security_group.ui_sg.id
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "-1"
-}
-
 # ── Auth service SG — accepts traffic only from the ALB ──────────────────────
 resource "aws_security_group" "auth_sg" {
   name   = "meal-app-auth-sg"

@@ -6,4 +6,3 @@ variable "aws_account_id" {}
 variable "auth_port" {}
 variable "product_port" {}
 variable "delivery_port" {}
-variable "ui_port" { default = 80 }
