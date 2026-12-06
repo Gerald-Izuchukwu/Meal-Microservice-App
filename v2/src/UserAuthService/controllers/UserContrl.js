@@ -14,20 +14,36 @@ const clientRegister = client.register;
 const collectDefaultMetrics = client.collectDefaultMetrics;
 collectDefaultMetrics()
 
+// escapes every regex metacharacter so user input is matched literally
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const SELF_SIGNUP_ROLES = ['user', 'delivery-agent'] // never "admin": admins are made by an admin, not by sign-up
+
 const register = async(req, res)=>{
     try { 
-        const {name, email, password, role} = req.body;
+        const body = req.body || {}
+        const name = typeof body.name === 'string' ? body.name.trim() : ''
+        const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
+        const password = body.password
+        const role = SELF_SIGNUP_ROLES.includes(body.role) ? body.role : 'user'
+        if (!name) return res.status(400).send('Please enter your name')
+        if (!EMAIL_RE.test(email)) return res.status(400).send('Please enter a valid email address')
+        if (typeof password !== 'string' || password.length < 8) {
+            return res.status(400).send('Password must be at least 8 characters')
+        }
+
         const userExists = await User.findOne({email})
         if(userExists){
             console.log('This user exists');
             return res.status(400).send('This email is already registered, please log in')
         }
+        // hash now: the plain-text password must never reach the USER queue
         const user = {
-            name, email, password, role
+            name, email, password: await bcrypt.hash(password, 10), role
         }
 
         const result = await registerServiceWithAWS(user)
-        console.log('Full result:', JSON.stringify(result, null, 2))
+        console.log(`register: SES step ${result && result.success ? 'succeeded' : 'failed'}`)
         if(!result.success){
             return res.status(400).send('There was an error in creating this user')
         }
@@ -72,7 +88,7 @@ const saveUser = async (req, res) => {
       const isVerified = identities.includes(email) && await checkVerifiedEmail(email);
       if (!isVerified) continue;
       try {
-        await User.create(user);
+        await User.createFromQueued(user); // password is already a hash: stored as is, not hashed again
       } catch (e) {
         // duplicate = already saved by an earlier delivery of the same message
         if (!(e.code === 11000 || /already exists|duplicate/i.test(e.message))) throw e;
@@ -91,8 +107,12 @@ const saveUser = async (req, res) => {
 
 const login = async(req, res)=>{
     try {
-        const {email, password} = req.body
-        const user = await User.findOne({email}) 
+        const {password} = req.body || {}
+        const input = typeof (req.body || {}).email === 'string' ? req.body.email.trim() : ''
+        // Exact match first; otherwise a case-insensitive match on the whole value. The input is regex-escaped
+        // and anchored, so "a.*@x.com" only matches the literal text "a.*@x.com". No collation (DocumentDB).
+        const user = input && (await User.findOne({email: input}) ||
+            await User.findOne({email: {$regex: `^${escapeRegex(input)}$`, $options: 'i'}}))
         if(!user){
             console.log('user does not exist');
             return res.status(401).send('Invalid email or password')
@@ -103,10 +123,10 @@ const login = async(req, res)=>{
             return res.status(401).send('Invalid email or password')
         }else{
             const payload = {
-                email, name:user.name, role: user.role
+                email: user.email, name:user.name, role: user.role   // the stored email, exactly as in the database
             }
             const access_token = jwt.sign(payload, access_secret, {expiresIn: '10m'})
-            const refresh_token = jwt.sign({email}, refresh_secret, {expiresIn: '1d'})
+            const refresh_token = jwt.sign({email: user.email}, refresh_secret, {expiresIn: '1d'})
             res.cookie('jwt', refresh_token, { 
                 httpOnly: true, 
                 sameSite: 'None', secure: true, 
@@ -149,10 +169,11 @@ const getUserByID = async(req, res)=>{
         const user = await User.findById(id).select('-password')
         if(!user){
             console.log('No user found');
-            return res.status(400).send('No user found')
+            return res.status(404).send('No user found')
         }
         return res.status(200).json({user})
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal server Error '+ error)
     }
@@ -169,7 +190,7 @@ const updatePassword = async(req, res)=>{
         }
         if(!user){
             console.log('user not found')
-            return res.status(404).send('No user with this email found. Try signing up')
+            return res.status(404).send('No user found')
         }
         const isMatch = await bcrypt.compare(String(oldPassword), user.password);
         if (!isMatch) {
@@ -189,6 +210,7 @@ const updatePassword = async(req, res)=>{
             return res.status(200).json({"password updated": safeUser})
 
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal server Error '+ error)
     }
@@ -197,23 +219,30 @@ const updatePassword = async(req, res)=>{
 // reset Password -forgotten password
 const resetPassword = async(req, res)=>{
     try {
-        const {email} = req.body
+        const raw = (req.body || {}).email
+        if (typeof raw !== 'string' || !raw.trim()) {
+            return res.status(400).send('Please enter your email')
+        }
+        const email = raw.trim().toLowerCase()
+        // Same answer whether or not the account exists, so the route cannot be used to find registered emails.
+        const SAME_ANSWER = 'If an account exists for this email, a reset link has been sent.'
         const user = await User.findOne({email})
         if(!user){
-            console.log('user not found')
-            return res.status(404).send('No user with this email found. Try signing up')
+            console.log('resetpassword: no account for the requested email') // server-side only
+            return res.status(200).send(SAME_ANSWER)
         }
-        const passwordReset = await resetPasswordWithAWS(user)
-        // const passwordReset = await resetPasswordWithNodemailer(user)
-        console.log('Email sent successfully:');
-        console.log('Reset link has been sent')
-        return res.status(200).send(`A reset link has been sent to your email:${email}`)
+        try {
+            await resetPasswordWithAWS(user)
+            // await resetPasswordWithNodemailer(user)
+            console.log('resetpassword: reset email sent')
+        } catch (err) {
+            console.error('resetpassword: sending the reset email failed:', err && (err.message || err.code || err)) // logged, not returned
+        }
+        return res.status(200).send(SAME_ANSWER)
 
     } catch (err) {
-        if (err) {
-          console.error('Error sending email:', err);
-          return res.status(400).send('There was an eerror')
-        } 
+        console.error('resetpassword failed:', err && err.message);
+        return res.status(500).send('Internal server Error')
     }
 
 

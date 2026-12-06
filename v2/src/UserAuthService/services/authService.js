@@ -16,7 +16,7 @@ const registerServiceWithAWS = (user)=>{
 
                 }else if(verifiedEmail){ //if the user's email is already verfied and it is not in the database, just proceed to create the user profile
                     console.log("email is verified")
-                    await User.create(user) //incase something happens to our identity list
+                    await User.createFromQueued(user) //incase something happens to our identity list (password is already hashed by register)
                     resolve({success: true, emailVerificationRequired: false})
                 }
             }else{
@@ -25,7 +25,7 @@ const registerServiceWithAWS = (user)=>{
             }
         } catch (error) {
             console.log(error)
-            reject({success: false, err})
+            reject({success: false, err: error})
         }
     })
 

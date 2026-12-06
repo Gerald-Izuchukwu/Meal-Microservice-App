@@ -70,7 +70,7 @@ async function isSelfOrAdmin(req, res, next) {
     if (!mongoose.isValidObjectId(id)) return res.status(403).send(FORBIDDEN)
     try {
         const target = await User.findById(id).select('email').lean()
-        if (!target || !req.user?.email || target.email !== req.user.email) {
+        if (!target || !req.user?.email || String(target.email).toLowerCase() !== String(req.user.email).toLowerCase()) {
             return res.status(403).send(FORBIDDEN)
         }
         next()
@@ -80,4 +80,12 @@ async function isSelfOrAdmin(req, res, next) {
     }
 }
 
-module.exports = { isAuthenticated, isSelfOrAdmin }
+// Legacy-only routes (/login, /register, /saveuser, /resetpassword) do not exist outside AUTH_MODE=legacy.
+// next('router') leaves this router, so Express answers exactly as for an unknown route
+// (404 "Cannot <METHOD> <path>"), and the handler is never reached.
+function legacyOnly(req, res, next) {
+    if (AUTH_MODE !== 'legacy') return next('router')
+    next()
+}
+
+module.exports = { isAuthenticated, isSelfOrAdmin, legacyOnly, AUTH_MODE }
