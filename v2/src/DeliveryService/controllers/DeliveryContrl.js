@@ -3,12 +3,15 @@ const { consumeDeliveries } = require('../delivery.sqs')
 
 const getPendingOrder = async(req, res)=>{
     try {
+        // Agents get only what they need to deliver: no customer email, no food items.
         const pendingOrder = await Delivery.find({"Order.delivered" : false, "Order.isCanceled" : false})
+            .select('Address EstimatedDeliveryTime PaymentOnDelivery Delivered DeliveredBy Order.totalPrice Order.isAssigned Order.assignedTo')
+            .lean()
         if(!pendingOrder){
             console.log('No pending order at the moment')
             return res.status(400).send("No Pending Order at the moment")
         }
-        return res.status(200).json({msg: "Here are the pending orders", count: pendingOrder.length, pendingOrder}) // return just the name, phone number and address of order. Order contents should be hidden from the delivery agent
+        return res.status(200).json({msg: "Here are the pending orders", count: pendingOrder.length, pendingOrder})
     } catch (error) {
         console.log(error)
         return res.status(500).send('Internal Error ' + error.message)
@@ -22,7 +25,12 @@ const acceptToDeliverOrder = async(req, res)=>{
         const order = await Delivery.findById(id)
         if(!order){
             console.log('No order found or order might have been deleted')
-            return res.status(400).send('No order found or order might have been deleted')
+            return res.status(404).send('No order found or order might have been deleted')
+        }
+        // already taken by another agent -> 409; the same agent accepting again stays 200 (idempotent)
+        const assignedTo = order.Order && order.Order.isAssigned ? order.Order.assignedTo : null
+        if (assignedTo && assignedTo !== 'none' && assignedTo !== email) {
+            return res.status(409).send('Order already assigned')
         }
         const body = {
 
@@ -35,6 +43,7 @@ const acceptToDeliverOrder = async(req, res)=>{
         console.log('Order assigned to be delivered')
         return res.status(200).send('Order has been assigned to you. Deliver ASAP!')
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error)
         return res.status(500).send('Internal Server Error ' + error.message)
     }
@@ -76,7 +85,7 @@ function startDeliveryConsumer() {
 
 const saveOrderToDatabase = async(req,res)=>{
     try {
-        res.status(200).json({msg: "dDelivery Service is Listening for Orders to be saved"})
+        res.status(200).json({msg: "Delivery Service is Listening for Orders to be saved"})
         
     } catch (error) {
         console.log(error)
@@ -94,7 +103,7 @@ const deliveryComplete = async(req, res)=>{
         
         if(!order){
             console.log('No order found or order might have been deleted')
-            return res.status(400).send('No order found or order might have been deleted')
+            return res.status(404).send('No order found or order might have been deleted')
         }
         if(order.DeliveredBy !== email){
             console.log('You cant complete this order since it wasnt assigned to you')
@@ -104,9 +113,10 @@ const deliveryComplete = async(req, res)=>{
             "Order.delivered": true,
             "Delivered": true
         }
-        const completedOrder = await Delivery.findByIdAndUpdate(id, {$set: body}, {new: true})
+        const completedOrder = await Delivery.findByIdAndUpdate(id, {$set: body}, {new: true, projection: 'Address EstimatedDeliveryTime PaymentOnDelivery Delivered DeliveredBy Order.totalPrice Order.isAssigned Order.assignedTo'}) // no customer email or food items, same as getPendingOrder
         return res.status(200).json({msg:'Order Successfully Delivered', completedOrder})
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error)
         return res.status(500).send('Internal Server Error ' + error.message)
     }
