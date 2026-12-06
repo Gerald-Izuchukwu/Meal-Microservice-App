@@ -42,10 +42,9 @@ A food-ordering app built as four Node.js (Express) microservices: **UserAuth** 
 - **Runs locally:** the v2 Docker Compose stack: MongoDB, ElasticMQ (SQS-compatible), the four services, the UI, and an nginx gateway. `v2/smoke-test.sh` and `v2/local-test/idempotency-test.sh` pass.
 - **Done on AWS:** the Terraform state bucket is applied, and the ARM64 `v2` images are pushed to ECR.
 - **Written, not yet applied on AWS:** the main Terraform stack in `v2/infra/terraform/infrastructure` and the runbook scripts in `v2/scripts/`.
-- **Blocker:** the AWS account is restricted (ECS reports "account is currently blocked"), so `terraform apply` and the end-to-end test on AWS are pending.
 - **v1:** frozen.
 
-Details and the next command to run are at the top of [v2/README.md](v2/README.md#1-where-i-stopped--how-to-resume).
+Item-by-item status: [v2/README.md → Overview and status](v2/README.md#1-overview-and-status).
 
 ---
 
@@ -87,8 +86,8 @@ Details and the next command to run are at the top of [v2/README.md](v2/README.m
 ## Quick start
 
 - **v1** (frozen, for comparison): follow [v1/README.md → Running it](v1/README.md#6-running-it). Docker Compose with the published `gerald22/meal_api_*:1` images, or the services run with npm.
-- **v2 locally:** follow [v2/README.md → Local stack](v2/README.md#5-local-stack). From `v2/`, run `docker compose -f docker-compose.local.yml up --build -d`, then `./smoke-test.sh`.
-- **v2 on AWS:** follow [v2/README.md → Runbook in order](v2/README.md#8-runbook-in-order). It covers the budget, build and push, plan, apply, seed, smoke test and destroy.
+- **v2 locally:** follow [v2/README.md → Local stack](v2/README.md#4-local-stack). From `v2/`, run `docker compose -f docker-compose.local.yml up --build -d`, then `./smoke-test.sh`.
+- **v2 on AWS:** follow [v2/README.md → Runbook in order](v2/README.md#7-runbook-in-order). It covers the budget, build and push, plan, apply, seed, smoke test and destroy.
 
 ---
 
