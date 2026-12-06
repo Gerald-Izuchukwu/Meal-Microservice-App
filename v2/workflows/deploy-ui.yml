@@ -1,0 +1,75 @@
+# Deploys the v2 React UI to S3 + CloudFront: build, write config.json, s3 sync, invalidate.
+# No Docker image for the UI any more (the ui ECS service is gone); the API images are unaffected.
+#
+# NOTE: GitHub only runs workflows from .github/workflows/ at the repository root. This file lives in
+# v2/workflows/ and does not run until it is copied there.
+#
+# Needs (repository settings):
+#   secrets.AWS_DEPLOY_ROLE_ARN  IAM role trusted for GitHub OIDC, allowed to: read the Terraform state bucket,
+#                                s3:PutObject/ListBucket on the UI bucket, cloudfront:CreateInvalidation
+name: v2 deploy UI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "v2/src/UI/**"
+      - "v2/scripts/deploy-ui.sh"
+      - "v2/scripts/write-ui-config.sh"
+
+permissions:
+  id-token: write   # OIDC to AWS, no long-lived keys
+  contents: read
+
+concurrency:
+  group: v2-deploy-ui
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  deploy-ui:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: v2/src/UI/package-lock.json
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Only to read outputs (bucket, distribution, Cognito client ID) from the remote state. Nothing is planned or applied.
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.1
+          terraform_wrapper: false
+
+      - name: Terraform init (read outputs only)
+        working-directory: v2/infra/terraform/infrastructure
+        run: terraform init -input=false -lockfile=readonly
+
+      - name: Build the React app
+        working-directory: v2/src/UI
+        env:
+          VITE_API_BASE_URL: ""   # same origin: CloudFront proxies /meal-api/v2/* to the ALB
+        run: |
+          npm ci
+          npm run build
+
+      # Writes dist/config.json from the deploy environment, uploads, invalidates /*
+      - name: Generate config.json, upload to S3, invalidate CloudFront
+        env:
+          SKIP_BUILD: "1"
+          REGION: ${{ env.AWS_REGION }}
+        run: ./scripts/deploy-ui.sh

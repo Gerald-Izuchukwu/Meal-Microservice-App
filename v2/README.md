@@ -4,28 +4,16 @@
 
 ---
 
-## 1. Where I stopped / how to resume
-
-**Last updated: 2026-12-06**
-
-- **Done:** the local stack (Mongo + ElasticMQ + 4 services + UI + nginx gateway) runs end to end with `smoke-test.sh`. Terraform for the full AWS target is written: VPC, NAT, DocumentDB, SQS + DLQs, SSM, IAM, CloudWatch, ECS Fargate ARM64, Cloud Map, ALB path routing, Cognito + post-confirmation Lambda. The runbook scripts are written too. The Terraform state bucket is applied, and the ARM64 `v2` images are pushed to ECR.
-- **Written, not applied on AWS:** the whole `infra/terraform/infrastructure` stack, plus `scripts/seed-aws.sh`, `scripts/cognito-seed-users.sh`, `scripts/smoke-test-aws.sh` and `scripts/destroy.sh`.
-- **Blocker:** the AWS account is restricted (ECS reports "account is currently blocked"), so `terraform apply` and the end-to-end AWS test are still pending.
-- **Next command, once AWS lifts the restriction:**
-  `./infra/terraform/infrastructure/modules/cognito/lambda/post-confirmation/build.sh && cd infra/terraform/infrastructure && terraform init && terraform plan`
-- After that, follow the runbook in [section 8](#8-runbook-in-order).
-
----
-
-## 2. Overview and status
+## 1. Overview and status
 
 v2 is the cloud-native rewrite of the meal ordering app ("Chop Chop"). It runs on AWS and is built **on demand** with Terraform: apply it, test it, screenshot it, destroy it.
 
-- **Compute:** ECS on Fargate, **ARM64** (Graviton). Five services: `user-auth`, `product`, `order`, `delivery`, `ui`.
+- **Compute:** ECS on Fargate, **ARM64** (Graviton). Four services: `user-auth`, `product`, `order`, `delivery`.
+- **UI:** a static site. The React build is in a private S3 bucket that only CloudFront can read (Origin Access Control).
 - **Data:** Amazon DocumentDB (Mongo-compatible), one `db.t3.medium` instance, TLS on.
 - **Messaging:** SQS. Four queues (`USER`, `PRODUCT`, `ORDER`, `DELIVERY`), each with a dead-letter queue.
 - **Config and secrets:** SSM Parameter Store only (`/meal-app/<service>/<NAME>`), injected as ECS `secrets`.
-- **Ingress:** an Application Load Balancer with **path routing**: one target group per public service. There is no nginx on AWS.
+- **Ingress:** **CloudFront is the single public entry point** (HTTPS, default `*.cloudfront.net` certificate). It serves the UI from S3 and proxies `/meal-api/v2/*` to an Application Load Balancer, so the browser sees one origin and the API needs no CORS. The ALB does **path routing**, one target group per public API service, and answers everything else with a fixed 404. There is no nginx on AWS.
 - **Service discovery:** Cloud Map private DNS namespace `mealapp.local`.
 - **Identity:** Amazon Cognito user pool, groups `user`, `admin` and `delivery-agent`, and a **post-confirmation Lambda** that adds new sign-ups to `user` and writes a profile record to DocumentDB.
 - **Images:** ECR, tag `v2`. The repos are not managed by this stack.
@@ -45,14 +33,15 @@ v2 is the cloud-native rewrite of the meal ordering app ("Chop Chop"). It runs o
 | Terraform version pinned: `required_version = ">= 1.10, < 2.0"` in both roots | done |
 | Terraform main stack (`infra/terraform/infrastructure`) | written |
 | Cognito user pool + post-confirmation Lambda | written |
-| ALB path routing, one target group per service | written |
+| UI on S3 + CloudFront (OAC); CloudFront proxies `/meal-api/v2/*` to the ALB and is the single public entry point | written (`modules/static_site`) |
+| ALB serves only `/meal-api/v2/{auth,food,delivery}/*` (one target group each); default action: fixed 404 | written |
 | ARM64 images pushed to ECR with tag `v2` | done |
-| `seed-aws.sh`, `cognito-seed-users.sh`, `smoke-test-aws.sh`, `destroy.sh` | written |
-| End-to-end test on AWS | not run (account restricted) |
+| `seed-aws.sh`, `cognito-seed-users.sh`, `deploy-ui.sh`, `smoke-test-aws.sh`, `destroy.sh` | written |
+| End-to-end test on AWS | not yet run |
 
 ---
 
-## 3. Architecture
+## 2. Architecture
 
 ```mermaid
 flowchart LR
@@ -60,6 +49,8 @@ flowchart LR
 
     subgraph AWS["AWS us-east-1"]
         cognito["Cognito user pool<br/>groups: user, admin, delivery-agent"]
+        cf["CloudFront<br/>HTTPS, *.cloudfront.net"]
+        s3[("S3 meal-app-ui-&lt;account&gt;<br/>private, OAC")]
 
         subgraph VPC["VPC 10.0.0.0/16"]
             subgraph Public["Public subnets x2"]
@@ -72,7 +63,6 @@ flowchart LR
                 product["product :9601<br/>exactly 1 task"]
                 order["order :9600<br/>queue only, no route"]
                 delivery["delivery :9603"]
-                ui["ui :80"]
                 lambda["post-confirmation Lambda"]
             end
 
@@ -95,12 +85,14 @@ flowchart LR
         cw["CloudWatch Logs<br/>/ecs/meal-app/*"]
     end
 
-    user -->|HTTP| alb
+    user -->|HTTPS| cf
+    cf -->|"default: UI files (OAC)"| s3
+    cf -->|"/meal-api/v2/* over HTTP"| alb
     user -->|SignUp / InitiateAuth| cognito
     alb -->|"/meal-api/v2/auth/* (10)"| auth
     alb -->|"/meal-api/v2/food/* (20)"| product
     alb -->|"/meal-api/v2/delivery/* (30)"| delivery
-    alb -->|"default"| ui
+    alb -.->|"anything else"| nf404["fixed 404"]
 
     product -->|send order| qorder
     qorder --> order
@@ -128,11 +120,11 @@ flowchart LR
 
 The order service has **no target group and no ALB rule**. It only consumes the `ORDER` queue. Its security group accepts traffic from the product SG only.
 
-> **Planned last phase:** the UI moves to **S3 + CloudFront** and the `ui` ECS service (task, target group and Cloud Map entry) is dropped. The ALB then serves only `/meal-api/v2/*`.
+**The UI is a static site on S3 + CloudFront** (`modules/static_site`). There is no `ui` ECS service, target group, security group or Cloud Map entry. CloudFront has two origins: the private S3 bucket (default behavior, read through Origin Access Control) and the ALB (behavior `/meal-api/v2/*`, HTTP to the origin, all methods, no caching, every viewer header except `Host`, all query strings, no cookies, because the UI sends Cognito ID tokens in the `Authorization` header). A CloudFront Function on the S3 behavior serves `/index.html` for any path without a file extension, so client-side routes survive a refresh. It is not done with CloudFront custom error responses, because those apply to the whole distribution and would replace the API's own 403/404 replies with the UI page. The build and its `config.json` are uploaded by `scripts/deploy-ui.sh` ([section 5](#5-build-and-push-images-arm64)), not by Terraform.
 
 ---
 
-## 4. Prerequisites
+## 3. Prerequisites
 
 | Tool | Version you can verify in the repo | Notes |
 |---|---|---|
@@ -155,7 +147,7 @@ done
 
 ---
 
-## 5. Local stack
+## 4. Local stack
 
 The local stack is Mongo 7, ElasticMQ (SQS-compatible, same 4 queues + DLQs as Terraform), the four services, the UI, and an nginx gateway with the same routing as the ALB. Product and delivery run with `AUTH_MODE: legacy` here, so tokens come from the local auth service, not Cognito.
 
@@ -206,7 +198,7 @@ docker compose -f docker-compose.local.yml down        # no named volumes are de
 
 ---
 
-## 6. Build and push images (ARM64)
+## 5. Build and push images (ARM64)
 
 The Fargate tasks are `cpu_architecture = "ARM64"`, so every image must be `linux/arm64`. The task definitions expect these repos and tags in `us-east-1`:
 
@@ -216,9 +208,8 @@ The Fargate tasks are `cpu_architecture = "ARM64"`, so every image must be `linu
 | `src/ProductService` | `meal_api_productservice:v2` | `meal-app_product-service` |
 | `src/OrderService` | `meal_api_orderservice:v2` | `meal-app_order-service` |
 | `src/DeliveryService` | `meal_api_deliveryservice:v2` | `meal-app_delivery-service` |
-| `src/UI` | `meal_api_uiservice:v2` | `meal-app_ui` |
 
-The account ID is hardcoded in `infra/terraform/infrastructure/modules/compute/json_data/*.json` and `ui.json.tftpl`. If you deploy to a different account, change it there.
+The account ID is hardcoded in `infra/terraform/infrastructure/modules/compute/json_data/*.json`. If you deploy to a different account, change it there. The UI is not an image any more (see **Deploy the UI** below); `src/UI/Dockerfile` and `nginx.conf` are kept only for the local Compose stack.
 
 ```bash
 cd v2
@@ -236,7 +227,6 @@ build_push src/UserAuthService meal_api_authservice
 build_push src/ProductService  meal_api_productservice
 build_push src/OrderService    meal_api_orderservice
 build_push src/DeliveryService meal_api_deliveryservice
-build_push src/UI              meal_api_uiservice     # VITE_API_BASE_URL defaults to "" (same origin through the ALB)
 ```
 
 Check the architecture:
@@ -246,13 +236,31 @@ docker image inspect --format '{{.Os}}/{{.Architecture}}' "$REGISTRY/meal_api_au
 docker buildx imagetools inspect "$REGISTRY/meal_api_authservice:v2"                            # in ECR: look for Platform: linux/arm64
 ```
 
+### Deploy the UI (S3 + CloudFront)
+
+After `terraform apply`, and again after every UI change:
+
+```bash
+cd v2
+./scripts/deploy-ui.sh
+```
+
+It reads the bucket, the distribution ID and the Cognito app client ID from `terraform output` (or from `UI_BUCKET`, `CF_DISTRIBUTION_ID`, `COGNITO_CLIENT_ID` if set) and then:
+
+1. builds `src/UI` with `VITE_API_BASE_URL=""` (same origin: CloudFront proxies the API);
+2. writes `dist/config.json` with `scripts/write-ui-config.sh` (`{"cognitoClientId": …, "cognitoRegion": …}`, the same file the local container writes at start). The UI still fetches `/config.json` at startup, so the client ID is never baked into the JS bundle;
+3. uploads with `aws s3 sync` (hashed assets cached for a year; `index.html` `no-cache`, `config.json` `no-store`);
+4. creates a CloudFront invalidation for `/*`.
+
+`workflows/deploy-ui.yml` runs the same steps in GitHub Actions (OIDC role in `secrets.AWS_DEPLOY_ROLE_ARN`). GitHub only runs workflows from the repository root's `.github/workflows/`, so it does nothing until it is copied there. The old `meal_api_uiservice` ECR repo is no longer used; it is not managed by Terraform, so delete it by hand if you want.
+
 **zsh pitfalls**
 - **No word-splitting:** zsh does not split an unquoted `$VAR` on spaces the way bash does. `C="docker compose -f docker-compose.local.yml"; $C up` works in bash but fails in zsh ("command not found"). Run the repo scripts as scripts (they have a `#!/usr/bin/env bash` shebang) and do not paste their bodies into zsh. In zsh, use a function or an array (`C=(docker compose -f docker-compose.local.yml); $C up`).
 - **Empty `REGISTRY`:** if `REGISTRY` is unset (new terminal, or a typo), the tag becomes `/meal_api_authservice:v2` or `meal_api_authservice:v2`. That gives "invalid reference format", or a push attempt to Docker Hub. The `: "${REGISTRY:?}"` guard above stops early.
 
 ---
 
-## 7. Terraform
+## 6. Terraform
 
 Two roots:
 - `infra/terraform/backend`: the S3 state bucket `meal-app-v2-terraform-state` (versioned, encrypted, public access blocked). Apply it once and keep it.
@@ -306,35 +314,37 @@ terraform output cognito_user_pool_id
 terraform output cognito_app_client_id
 terraform output cognito_issuer
 terraform output queue_urls
-terraform output -raw alb_dns_name      # open http://<this> in the browser
+terraform output -raw app_url           # https://<id>.cloudfront.net: open this in the browser (UI + API)
+terraform output -raw alb_dns_name      # the ALB itself: /meal-api/v2/* only, everything else is 404
 ```
 
 ---
 
-## 8. Runbook in order
+## 7. Runbook in order
 
 1. **Budget alert.** Defined in the backend Terraform (`aws_budgets_budget.monthly` in `infra/terraform/backend`): USD 5 monthly, email to `budget_email` at 80% of actual and 100% of forecasted spend. It is applied with the backend root (`cd infra/terraform/backend && terraform plan && terraform apply`, with `budget_email` set in `backend/terraform.tfvars`). It lives with the state bucket, so `destroy.sh` never removes it.
-2. **Images.** The five `:v2` ARM64 images are pushed to ECR. Rebuild and push only after code changes ([section 6](#6-build-and-push-images-arm64)).
+2. **Images.** The four `:v2` ARM64 service images are pushed to ECR. Rebuild and push only after code changes ([section 5](#5-build-and-push-images-arm64)).
 3. **Lambda build:** `./infra/terraform/infrastructure/modules/cognito/lambda/post-confirmation/build.sh`
 4. **Plan:** `cd infra/terraform/infrastructure && terraform init && terraform plan`
-5. **Apply:** `terraform apply`. Then wait until every ECS service shows 1/1 running and every ALB target group is healthy.
+5. **Apply:** `terraform apply`. Then wait until every ECS service shows 1/1 running and every ALB target group is healthy. Then **deploy the UI:** `../../../scripts/deploy-ui.sh` (the CloudFront distribution takes a few minutes to deploy on first apply).
 6. **Seed the menu:** `../../../scripts/seed-aws.sh`. It runs one-off Fargate tasks inside the VPC: `seeder.js -d`, then `-i`, then it creates the legacy test users in DocumentDB.
 7. **Seed Cognito users:** `../../../scripts/cognito-seed-users.sh`. This creates `cust@test.com` (user), `agent@test.com` (delivery-agent) and `admin@test.com` (admin) with a permanent password: `TEST_PASSWORD` if set, otherwise the script default. Admin-created users do **not** trigger the post-confirmation Lambda.
-8. **Smoke test:** `../../../scripts/smoke-test-aws.sh`. It reads the ALB DNS name, pool ID and client ID from `terraform output`. Shortcut: `SEED_USERS=1 ../../../scripts/smoke-test-aws.sh` runs step 7 first. Expected: `Result: N passed, 0 failed`.
-9. **Browser click-through:** open `http://$(terraform output -raw alb_dns_name)`. Sign up (an email code arrives from Cognito's default sender), confirm, log in, browse the menu, and order as the customer. Log in as the agent and see the pending delivery. Check that a self-signup lands in the `user` group, and that a profile appears in the `users` collection of `auth_db`.
+8. **Smoke test:** `../../../scripts/smoke-test-aws.sh`. It goes through CloudFront and reads the CloudFront domain, ALB DNS name, pool ID and client ID from `terraform output`. It also checks that the ALB answers 404 outside `/meal-api/v2/*` and that API status codes pass through CloudFront unchanged. Shortcut: `SEED_USERS=1 ../../../scripts/smoke-test-aws.sh` runs step 7 first. Expected: `Result: N passed, 0 failed`.
+9. **Browser click-through:** open `$(terraform output -raw app_url)`. Sign up (an email code arrives from Cognito's default sender), confirm, log in, browse the menu, and order as the customer. Log in as the agent and see the pending delivery. Check that a self-signup lands in the `user` group, and that a profile appears in the `users` collection of `auth_db`.
 10. **Failure tests:**
     - Stop the delivery service: `aws ecs update-service --cluster meal-app-ecs-cluster --service delivery --desired-count 0 --region us-east-1`. Place an order. The order still succeeds, because product → order → reply does not depend on delivery. Messages pile up in `meal-app-delivery-queue`. Scale it back to 1 and watch it drain.
     - DLQs: `aws sqs get-queue-attributes --queue-url <dlq url> --attribute-names ApproximateNumberOfMessages`. They should be 0 in normal runs. A handler that keeps throwing moves a message to its DLQ after `maxReceiveCount`: 5 for product, order and delivery, 20 for user.
 11. **Screenshots to capture:**
-    - ECS cluster `meal-app-ecs-cluster`: all 5 services 1/1
-    - ALB `meal-app-alb`: listener rules and the 4 target groups healthy
+    - ECS cluster `meal-app-ecs-cluster`: all 4 services 1/1
+    - ALB `meal-app-alb`: listener rules (default: fixed 404) and the 3 target groups healthy
+    - CloudFront distribution: the two origins and the `/meal-api/v2/*` behavior
     - SQS: the 4 queues and 4 DLQs, with message counts
     - CloudWatch: `/ecs/meal-app/order-service` log lines while orders flow
-    - UI loaded through the ALB DNS name
+    - UI loaded through the CloudFront domain
     - DocumentDB `meal-app-cluster` and its instance
     - Cloud Map namespace `mealapp.local` with its registered services
 12. **Destroy:** `cd infra/terraform/infrastructure && ../../../scripts/destroy.sh`. Type `destroy` when asked. The script scales services to 0, runs `terraform destroy` (output saved to `destroy.txt`, which is gitignored), and lists the leftovers.
-13. **Leftovers check:** every list `destroy.sh` prints (NAT gateways, Elastic IPs, load balancers, DocumentDB clusters, ECS clusters, SQS queues, `/ecs/meal-app` log groups) must be empty. ECR repos and the state bucket survive by design. Also check the Lambda log group `/aws/lambda/meal-app-post-confirmation` (Terraform-managed, so it should be gone) and the ALB logs bucket `meal-app-alb-logs-<account id>` (`force_destroy = true`).
+13. **Leftovers check:** every list `destroy.sh` prints (NAT gateways, Elastic IPs, load balancers, DocumentDB clusters, ECS clusters, SQS queues, `/ecs/meal-app` log groups) must be empty, and so must the CloudFront and UI bucket lists. ECR repos and the state bucket survive by design. Also check the Lambda log group `/aws/lambda/meal-app-post-confirmation` (Terraform-managed, so it should be gone) and the ALB logs bucket `meal-app-alb-logs-<account id>` (`force_destroy = true`).
 
 ### Cost (approximate, from list prices; check the AWS Pricing Calculator)
 
@@ -343,7 +353,8 @@ terraform output -raw alb_dns_name      # open http://<this> in the browser
 | NAT gateway (+ its public IPv4) | 0.050 |
 | ALB (base + light LCU use + 2 public IPv4) | 0.040 |
 | DocumentDB `db.t3.medium` (storage/IO extra, small) | 0.080 |
-| Fargate ARM64: 4 tasks × 0.5 vCPU / 1 GB + UI 0.25 vCPU / 0.5 GB | 0.090 |
+| Fargate ARM64: 4 tasks × 0.5 vCPU / 1 GB | 0.080 |
+| CloudFront + S3 for the UI (test traffic is inside the always-free tier) | ~0 |
 | CloudWatch Logs, Container Insights, SQS, Cloud Map, SSM, Lambda | ~0.01–0.02 |
 | **Total** | **≈ $0.27/hour → ≈ $6.50/day if left running** |
 
@@ -351,7 +362,7 @@ Approximate, from us-east-1 on-demand list prices; check the AWS Pricing Calcula
 
 ---
 
-## 9. API and routing
+## 8. API and routing
 
 ### ALB listener `:80` rules (`modules/alb/main.tf`)
 
@@ -360,9 +371,18 @@ Approximate, from us-east-1 on-demand list prices; check the AWS Pricing Calcula
 | 10 | `/meal-api/v2/auth/*` | `meal-app-auth-tg` | 9602 | `/meal-api/v2/auth/health` |
 | 20 | `/meal-api/v2/food/*` | `meal-app-product-tg` | 9601 | `/meal-api/v2/food/health` |
 | 30 | `/meal-api/v2/delivery/*` | `meal-app-delivery-tg` | 9603 | `/meal-api/v2/delivery/health` |
-| default | everything else | `meal-app-ui-tg` | 80 | `/health` |
+| default | everything else | none: fixed response **404** `Not found` | | |
 
-Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s deregistration delay. Paths are forwarded unchanged. There is no HTTPS listener yet; the HTTPS + redirect block is commented out in `alb/main.tf`.
+Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s deregistration delay. Paths are forwarded unchanged. The ALB has no HTTPS listener: TLS ends at CloudFront, and CloudFront reaches the ALB over HTTP. The HTTPS + redirect block in `alb/main.tf` stays commented out.
+
+### CloudFront behaviors (`modules/static_site/main.tf`)
+
+| Path pattern | Origin | Methods | Caching | Forwarded |
+|---|---|---|---|---|
+| `/meal-api/v2/*` | ALB (HTTP only) | all | none (`Managed-CachingDisabled`) | all headers except `Host`, all query strings, no cookies |
+| default | S3 bucket (OAC) | GET, HEAD, OPTIONS | `Managed-CachingOptimized`, honouring the per-file `Cache-Control` set by `deploy-ui.sh` | extension-less paths rewritten to `/index.html` |
+
+Viewers on HTTP are redirected to HTTPS on both behaviors. `/meal-api/v2/order/*` reaches the ALB and gets its default 404 (the order service has no rule).
 
 ### Routes
 
@@ -409,7 +429,7 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 
 ---
 
-## 10. Design notes
+## 9. Design notes
 
 **SQS request/reply (buy-food).** `buyFood` creates a `correlationId` (`crypto.randomUUID()`) and registers a waiter **before** sending to `meal-app-order-queue`. The order service saves the order, forwards `{order}` to the DELIVERY queue, and replies `{data, correlationId}` on the PRODUCT queue. Product's reply consumer resolves the matching waiter. If no reply arrives in **25 s**, the API returns **202** `{"msg": "Order received, still processing"}`. The 25 s fits inside the 60 s ALB idle timeout (and the local nginx `proxy_read_timeout 60s`).
 
@@ -427,13 +447,13 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 
 **Status codes.** A missing, malformed, expired or tampered token gives **401** in every service, the order service included. A valid token with the wrong role gives **403**. A missing record gives **404**: `GET /auth/:id`, `PUT /auth/:id` ("No user found"), `GET` and `DELETE /food/:id` ("No <type> found"), `GET`/`PUT`/`DELETE /order/myOrders/:id` ("No order found", also for another user's order), and `PUT /delivery/acceptOrder/:id` / `POST /delivery/deliveryComplete/:id` ("No order found or order might have been deleted"). A malformed id gives **400** "Invalid _id". A missing `?type=` on any `/food` route that needs it, `DELETE /food/:id` included, gives **400** "Please provide a valid food type". Tokens are never logged; only the error name is. New Dish items are saved with `type: "Dish"`.
 
-**The user service after Cognito.** Cognito owns sign-in: credentials, sign-up, email verification and groups. The user service exposes `GET /meal-api/v2/auth/me` for the caller's own profile, and restricts `GET` and `PUT /meal-api/v2/auth/:id` to the owner or an admin (403 otherwise). Self-signups can only ever get `user`; admins add other groups. The post-confirmation Lambda writes the profile (`email`, `name`, `role: user`, `cognitoSub`, no password) to the `users` collection in `auth_db`, which is the same collection the user service's `User` model uses. The user-auth service still runs and is still routed. It provides health, the legacy register → USER queue → `/saveuser` → login flow (for the local stack and the UI's legacy mode), and the user profile records, readable through `GET /me` (and `GET /:id` for the owner or an admin). The auth service now has `AUTH_MODE`, `COGNITO_USER_POOL_ID` and `COGNITO_APP_CLIENT_ID` in SSM like product and delivery. Cognito-seeded test users have no Lambda-created profile, so on AWS `/me` relies on the profiles `seed-aws.sh` creates for the same emails.
+**The user service after Cognito.** Cognito owns sign-in: credentials, sign-up, email verification and groups. The user service exposes `GET /meal-api/v2/auth/me` for the caller's own profile, and limits `GET` and `PUT /meal-api/v2/auth/:id` to the owner or an admin (403 otherwise). Self-signups can only ever get `user`; admins add other groups. The post-confirmation Lambda writes the profile (`email`, `name`, `role: user`, `cognitoSub`, no password) to the `users` collection in `auth_db`, which is the same collection the user service's `User` model uses. The user-auth service still runs and is still routed. It provides health, the legacy register → USER queue → `/saveuser` → login flow (for the local stack and the UI's legacy mode), and the user profile records, readable through `GET /me` (and `GET /:id` for the owner or an admin). The auth service now has `AUTH_MODE`, `COGNITO_USER_POOL_ID` and `COGNITO_APP_CLIENT_ID` in SSM like product and delivery. Cognito-seeded test users have no Lambda-created profile, so on AWS `/me` relies on the profiles `seed-aws.sh` creates for the same emails.
 
 **Cognito client.** `USER_PASSWORD_AUTH` (no SRP library in the UI), no client secret, `prevent_user_existence_errors = ENABLED` (same response for unknown email and wrong password), token revocation on. Emails go through `COGNITO_DEFAULT`, limited to about 50 per day.
 
 ---
 
-## 11. Security notes
+## 10. Security notes
 
 - **SSM Parameter Store only, no Secrets Manager.** The `configs&secrets` module writes `/meal-app/{auth,product,order,delivery}/<NAME>`. `MONGO_DB_PASSWORD` and the other secrets (the names in `local.secret_names`) are `SecureString` parameters, encrypted with the AWS managed `aws/ssm` key. Everything else is `String`. ECS injects them as container `secrets`. The task execution role has `AmazonSSMReadOnlyAccess` (includes `ssm:GetParameters` on all paths). No `kms:Decrypt` grant is needed, because the `aws/ssm` key policy allows any principal in the account to decrypt through SSM. If you ever switch to a customer-managed KMS key (`key_id`), add `kms:Decrypt` on that key to the execution role and the Lambda role. The Lambda can read only its 5 DB parameters, and it reads them with `WithDecryption: true`.
 - **Never commit:** `terraform.tfvars` / `*.tfvars`, plan files (`*.plan`, `tfplan`, `plan.txt`, `apply*.txt`, `destroy.txt`), `*.tfstate`, `.terraform/`, `*.pem` (including `global-bundle.pem`), `.env`, and the Lambda `node_modules/` and `post-confirmation.zip`. All of these are in `v2/.gitignore`.
@@ -443,14 +463,13 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 
 ---
 
-## 12. Troubleshooting
+## 11. Troubleshooting
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Fargate: invalid CPU or memory value ("512 CPU, 512 memory") | 0.5 vCPU (512) needs 1024–4096 MB memory | Use a valid pair. The service tasks use `cpu = 512`, `memory = 1024`; the UI uses `256` / `512` |
-| DocumentDB: "MasterUserPassword is not a valid password" | Password contains `/`, `@`, `"` or a space | Use `openssl rand -hex 20` ([section 7](#documentdb-password-rule)) |
+| Fargate: invalid CPU or memory value ("512 CPU, 512 memory") | 0.5 vCPU (512) needs 1024–4096 MB memory | Use a valid pair. The service tasks use `cpu = 512`, `memory = 1024` |
+| DocumentDB: "MasterUserPassword is not a valid password" | Password contains `/`, `@`, `"` or a space | Use `openssl rand -hex 20` ([section 6](#documentdb-password-rule)) |
 | "Error acquiring the state lock" after Ctrl+C | An interrupted run (often a second Ctrl+C) left the S3 lock file behind | Make sure no other terraform run is active, then `terraform force-unlock <LOCK_ID>` (the ID is in the error message). Press Ctrl+C only once |
-| ECS: "account is currently blocked" | AWS restricts new or flagged accounts | Open a case with AWS Support. Nothing to fix in code. This is the current blocker |
 | ECR push: "authorization token has expired" | The ECR login token lasts 12 hours | Run the `aws ecr get-login-password … \| docker login …` step again |
 | Task stops with "exec format error" | Image built for amd64, task runs on ARM64 | Rebuild with `docker build --platform linux/arm64`, push, and check with `docker buildx imagetools inspect` |
 | `smoke-test-aws.sh` fails at "customer login (seeded? …)" | Cognito test users not created | `scripts/cognito-seed-users.sh`, or `SEED_USERS=1 scripts/smoke-test-aws.sh` |
@@ -458,11 +477,13 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 | `terraform plan`: "Lambda dependencies missing" | `build.sh` not run | Run `modules/cognito/lambda/post-confirmation/build.sh` |
 | `buy-food` returns 202 | No order reply within 25 s: the order service is down or slow, or more than one product task is running | Check the order-service logs. Keep product at 1 task |
 | Product/delivery task exits at start: "AUTH_MODE=cognito requires …" | Cognito SSM parameters missing | Re-apply Terraform. Check `/meal-app/product/COGNITO_*` and `/meal-app/delivery/COGNITO_*` |
-| `docker build` fails on `COPY global-bundle.pem` | The CA bundle is gitignored | Download it into each `src/<Service>/` ([section 4](#4-prerequisites)) |
+| On AWS the UI shows the legacy login instead of Cognito | `/config.json` is missing or has no `cognitoClientId` | Run `scripts/deploy-ui.sh`; check `curl https://<cloudfront domain>/config.json` |
+| The browser still shows the old UI after a deploy | The CloudFront invalidation has not finished | `aws cloudfront wait invalidation-completed --distribution-id … --id …` (`deploy-ui.sh` prints the command) |
+| `docker build` fails on `COPY global-bundle.pem` | The CA bundle is gitignored | Download it into each `src/<Service>/` ([section 3](#3-prerequisites)) |
 
 ---
 
-## 13. Known issues and next steps
+## 12. Known issues and next steps
 
 ### Known limitations
 
@@ -471,7 +492,10 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 ### Next steps
 
 
-- [ ] Move the UI to **S3 + CloudFront** and drop the `ui` ECS service, target group and Cloud Map entry
+- [x] Move the UI to **S3 + CloudFront** and drop the `ui` ECS service, target group and Cloud Map entry
+- [ ] TODO: custom domain for CloudFront (ACM certificate in us-east-1 + Route 53 alias). No domain is defined in this repo yet, so the app uses the default `*.cloudfront.net` name and certificate
+- [ ] Allow only CloudFront to reach the ALB (security group from the `com.amazonaws.global.cloudfront.origin-facing` prefix list, or a secret origin header); today the ALB still accepts `/meal-api/v2/*` from anywhere
+- [ ] Copy `workflows/deploy-ui.yml` to the repository root's `.github/workflows/` and create the OIDC deploy role
 - [ ] User service: migrate SES from **aws-sdk v2 to v3** (`src/UserAuthService/utils/aws.js` uses `aws-sdk` ^2)
 - [ ] Uniform login timing in the legacy `/login` (an unknown email returns faster than a wrong password)
 - [ ] **Per-task reply queues** for the product service, so it can scale past 1 task
@@ -488,7 +512,7 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 - [x] Monthly budget alert in Terraform (`infra/terraform/backend`)
 - [ ] Upgrade the service images to Node 22: the AWS SDK v3 warns that releases after early January 2027 require Node >= 22
 - [x] Store the secret SSM parameters as `SecureString`
-- [ ] HTTPS listener with an ACM certificate (block already sketched in `alb/main.tf`)
+- [ ] HTTPS listener on the ALB with an ACM certificate (block already sketched in `alb/main.tf`). Optional now: viewers already get HTTPS from CloudFront; this would only encrypt the CloudFront → ALB hop
 - [ ] Scope IAM per service
 
 ---

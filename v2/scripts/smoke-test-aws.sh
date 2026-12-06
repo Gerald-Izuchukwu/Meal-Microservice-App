@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# End-to-end test against the deployed ALB. Signs in through Cognito (USER_PASSWORD_AUTH) and sends the
+# End-to-end test against the deployed app, through CloudFront (UI from S3, /meal-api/v2/* proxied to the ALB). Signs in through Cognito (USER_PASSWORD_AUTH) and sends the
 # ID token as the Bearer token, because product and delivery verify Cognito ID tokens (AUTH_MODE=cognito).
 #
 # Before the first run after `terraform apply`:
 #   1. ./seed-aws.sh              menu items in DocumentDB
 #   2. ./cognito-seed-users.sh    the Cognito test users cust/agent/admin@test.com in their groups
+#   3. ./deploy-ui.sh             the UI build and config.json in the S3 bucket
 #      (or run this script with SEED_USERS=1 to do step 2 first; re-running it is safe)
 #
-# Usage: ./smoke-test-aws.sh                       reads the ALB DNS name, user pool and app client from terraform output
+# Usage: ./smoke-test-aws.sh                       reads the CloudFront domain, ALB DNS name, user pool and app client from terraform output
 #        SEED_USERS=1 ./smoke-test-aws.sh          create/refresh the Cognito test users first
-#        GATEWAY=http://some-dns COGNITO_USER_POOL_ID=... COGNITO_APP_CLIENT_ID=... ./smoke-test-aws.sh
+#        GATEWAY=https://xxxx.cloudfront.net ALB=http://alb-dns COGNITO_USER_POOL_ID=... COGNITO_APP_CLIENT_ID=... ./smoke-test-aws.sh
 #        TEST_PASSWORD=...                         if the users were seeded with a non-default password
 # Passwords and tokens are never printed.
 set -euo pipefail
@@ -25,28 +26,36 @@ if [ "${SEED_USERS:-0}" = 1 ]; then
   "$HERE/cognito-seed-users.sh" "$POOL_ID"
 fi
 if [ -z "${GATEWAY:-}" ]; then
-  DNS=$(cd "$TF_DIR" && terraform output -raw alb_dns_name)
-  GATEWAY="http://$DNS"
+  GATEWAY="https://$(cd "$TF_DIR" && terraform output -raw cloudfront_domain_name)"
+fi
+if [ -z "${ALB:-}" ]; then
+  ALB="http://$(cd "$TF_DIR" && terraform output -raw alb_dns_name)"
 fi
 G=$GATEWAY
-echo "Gateway: $G"
+echo "Gateway (CloudFront): $G"
 j() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{const o=JSON.parse(s);console.log($1)})"; }
 pass=0; fail=0
 ok()  { echo "  PASS $1"; pass=$((pass+1)); }
 bad() { echo "  FAIL $1"; fail=$((fail+1)); }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
-echo "1) health through the ALB path rules -> services (/health falls through to the UI)"
-[ "$(code "$G/health")" = 200 ] && ok "UI /health (default rule)" || bad "UI /health (default rule)"
+echo "1) service health through CloudFront -> ALB path rules"
 for p in auth food delivery; do
   [ "$(code "$G/meal-api/v2/$p/health")" = 200 ] && ok "$p health" || bad "$p health"
 done
-echo "2) UI served at /"
-[ "$(code "$G/")" = 200 ] && ok "UI /" || bad "UI /"
-echo "3) old v1 paths and the order service are NOT routed to an API (they fall through to the UI's HTML page)"
-isapi() { curl -s "$1" | grep -qi '<html'; }
-isapi "$G/meal-api/v1/auth/health" && ok "v1 path not routed to an API" || bad "v1 path still reaches an API"
-isapi "$G/meal-api/v2/order/health" && ok "order service not public" || bad "order service is reachable from outside"
+echo "2) UI from S3 through CloudFront"
+[ "$(code "$G/")" = 200 ] && ok "UI /" || bad "UI / (deployed? run ./deploy-ui.sh)"
+[ "$(code "$G/some/client/route")" = 200 ] && ok "client-side route -> index.html (SPA fallback)" || bad "client-side route should serve index.html"
+[ "$(code "http${G#https}/")" = 301 ] && ok "HTTP redirects to HTTPS" || bad "HTTP should redirect to HTTPS"
+CFG_ID=$(curl -fsS "$G/config.json" | j 'o.cognitoClientId||""' 2>/dev/null || true)
+[ "$CFG_ID" = "$CLIENT_ID" ] && ok "/config.json carries the Cognito app client" || bad "/config.json has no (or the wrong) cognitoClientId"
+echo "3) nothing else is routed to an API"
+isapi() { ! curl -s "$1" | grep -qi '<html'; }
+isapi "$G/meal-api/v1/auth/health" && bad "v1 path reaches an API" || ok "v1 path not routed to an API (served the UI page)"
+[ "$(code "$G/meal-api/v2/order/health")" = 404 ] && ok "order service not public (ALB default 404)" || bad "order service is reachable from outside"
+[ "$(code "$ALB/")" = 404 ] && ok "ALB / -> 404 (the ALB serves only /meal-api/v2/*)" || bad "ALB / should be 404"
+# A 403/404 from the API must reach the client as is, not be replaced by the UI page
+[ "$(code "$G/meal-api/v2/auth/me")" = 401 ] && ok "API status codes pass through CloudFront unchanged" || bad "API error replaced by CloudFront"
 
 # Cognito sign-in. Prints only the ID token (captured into a variable, never echoed). Fails if none comes back.
 login() {
