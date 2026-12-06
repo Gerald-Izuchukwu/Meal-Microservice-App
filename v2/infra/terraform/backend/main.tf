@@ -34,3 +34,28 @@ resource "aws_s3_bucket_public_access_block" "terraform_state_public_access_bloc
   ignore_public_acls      = true
   restrict_public_buckets = true
 }
+
+# Monthly cost guard for the whole account: email at 80% of actual spend and at 100% of forecasted spend.
+resource "aws_budgets_budget" "monthly" {
+  name         = "meal-app-monthly-budget"
+  budget_type  = "COST"
+  limit_amount = "5"
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 80
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_email]
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = [var.budget_email]
+  }
+}

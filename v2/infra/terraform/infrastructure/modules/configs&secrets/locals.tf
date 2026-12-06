@@ -1,5 +1,14 @@
 locals {
 
+  # Parameter names stored as SecureString (encrypted with the AWS managed aws/ssm key; no extra IAM needed).
+  # Everything else is a plain String.
+  secret_names = [
+    "MONGO_DB_PASSWORD",
+    "JWT_ACCESS_TOKEN_SECRET",
+    "JWT_REFRESH_TOKEN",
+    "GMAIL_PASS",
+  ]
+
   # ---------------------------------------------------------
   # SHARED PARAMETERS
   # ---------------------------------------------------------
@@ -32,6 +41,11 @@ locals {
       GMAIL_USER = var.gmail_user
 
       SQS_USER_QUEUE_URL = var.sqs_queue_urls["USER"]
+
+      # /me and /:id verify Cognito ID tokens, like product and delivery
+      COGNITO_USER_POOL_ID  = var.cognito_user_pool_id
+      COGNITO_APP_CLIENT_ID = var.cognito_app_client_id
+      AUTH_MODE             = "cognito"
     }
   )
 

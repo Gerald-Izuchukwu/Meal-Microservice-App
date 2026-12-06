@@ -10,11 +10,7 @@ resource "aws_ssm_parameter" "auth" {
   name  = "/meal-app/auth/${each.key}"
   value = each.value
 
-  type = contains([
-    "JWT_ACCESS_TOKEN_SECRET",
-    "JWT_REFRESH_TOKEN",
-    "GMAIL_PASS"
-  ], each.key) ? "SecureString" : "String"
+  type = contains(local.secret_names, each.key) ? "SecureString" : "String"
 
   tags = {
     Project = "meal-app"
@@ -32,10 +28,7 @@ resource "aws_ssm_parameter" "product" {
   for_each = local.product_parameters
 
   name = "/meal-app/product/${each.key}"
-  type = contains([
-    "JWT_ACCESS_TOKEN_SECRET",
-    "JWT_REFRESH_TOKEN"
-  ], each.key) ? "SecureString" : "String"
+  type = contains(local.secret_names, each.key) ? "SecureString" : "String"
 
   value = each.value
 
@@ -54,10 +47,7 @@ resource "aws_ssm_parameter" "order" {
   for_each = local.order_parameters
 
   name = "/meal-app/order/${each.key}"
-  type = contains([
-    "JWT_ACCESS_TOKEN_SECRET",
-    "JWT_REFRESH_TOKEN"
-  ], each.key) ? "SecureString" : "String"
+  type = contains(local.secret_names, each.key) ? "SecureString" : "String"
 
   value = each.value
 
@@ -77,10 +67,7 @@ resource "aws_ssm_parameter" "delivery" {
   for_each = local.delivery_parameters
 
   name = "/meal-app/delivery/${each.key}"
-  type = contains([
-    "JWT_ACCESS_TOKEN_SECRET",
-    "JWT_REFRESH_TOKEN"
-  ], each.key) ? "SecureString" : "String"
+  type = contains(local.secret_names, each.key) ? "SecureString" : "String"
 
   value = each.value
 

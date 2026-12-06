@@ -7,7 +7,7 @@
 #   2. ./cognito-seed-users.sh    the Cognito test users cust/agent/admin@test.com in their groups
 #      (or run this script with SEED_USERS=1 to do step 2 first; re-running it is safe)
 #
-# Usage: ./smoke-test-aws.sh                       finds the ALB, user pool and app client itself
+# Usage: ./smoke-test-aws.sh                       reads the ALB DNS name, user pool and app client from terraform output
 #        SEED_USERS=1 ./smoke-test-aws.sh          create/refresh the Cognito test users first
 #        GATEWAY=http://some-dns COGNITO_USER_POOL_ID=... COGNITO_APP_CLIENT_ID=... ./smoke-test-aws.sh
 #        TEST_PASSWORD=...                         if the users were seeded with a non-default password
@@ -25,7 +25,7 @@ if [ "${SEED_USERS:-0}" = 1 ]; then
   "$HERE/cognito-seed-users.sh" "$POOL_ID"
 fi
 if [ -z "${GATEWAY:-}" ]; then
-  DNS=$(aws elbv2 describe-load-balancers --names meal-app-alb --region "$REGION" --query 'LoadBalancers[0].DNSName' --output text)
+  DNS=$(cd "$TF_DIR" && terraform output -raw alb_dns_name)
   GATEWAY="http://$DNS"
 fi
 G=$GATEWAY
@@ -67,6 +67,17 @@ if err=$(aws cognito-idp initiate-auth --region "$REGION" --client-id "$CLIENT_I
 else
   grep -q NotAuthorizedException <<<"$err" && ok "wrong password -> NotAuthorizedException" || bad "wrong password failed for another reason"
 fi
+# Profiles: /me reads the caller's DocumentDB profile (seed-aws.sh creates them for the three test emails).
+ME=$(curl -fsS "$G/meal-api/v2/auth/me" -H "Authorization: Bearer $CUST" | j 'o.user.email' 2>/dev/null || true)
+[ "$ME" = cust@test.com ] && ok "/me returns the customer's profile" || bad "/me returned '$ME' (profiles seeded? run seed-aws.sh)"
+AGENT_ID=$(curl -fsS "$G/meal-api/v2/auth/me" -H "Authorization: Bearer $AGENT" | j 'o.user._id' 2>/dev/null || true)
+if [ -n "$AGENT_ID" ]; then
+  [ "$(code "$G/meal-api/v2/auth/$AGENT_ID" -H "Authorization: Bearer $CUST")" = 403 ] && ok "customer cannot read the agent's /:id (403)" || bad "customer reading the agent's /:id should be 403"
+  [ "$(code "$G/meal-api/v2/auth/$AGENT_ID" -H "Authorization: Bearer $ADMIN")" = 200 ] && ok "admin can read any /:id (200)" || bad "admin reading /:id should be 200"
+else
+  bad "could not read the agent's id from /me"
+fi
+[ "$(code "$G/meal-api/v2/auth/me")" = 401 ] && ok "/me without a token -> 401" || bad "/me without a token should be 401"
 IDS=$(curl -fsS "$G/meal-api/v2/food/get-food" | j 'JSON.stringify(Object.values(o.food[0]).flatMap(g=>Object.values(g)).slice(0,2).map(f=>f._id))')
 [ "$IDS" != "[]" ] && [ "$IDS" != "[null,null]" ] && ok "menu has items $IDS" || { bad "menu empty (seed?)"; exit 1; }
 buy() { code -X POST "$G/meal-api/v2/food/buy-food" -H 'Content-Type: application/json' -d "{\"ids\":$IDS}" "$@"; }

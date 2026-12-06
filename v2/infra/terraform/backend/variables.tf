@@ -3,3 +3,7 @@ variable "aws_region" {
   type        = string
   default     = "us-east-1"
 }
+variable "budget_email" {
+  description = "Email address that receives the monthly budget alerts"
+  type        = string
+}
