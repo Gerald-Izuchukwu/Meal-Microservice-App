@@ -9,6 +9,7 @@ import {
   setSessionExpiredHandler, setTokenRefreshedHandler,
   isCognito, cognitoSignUp, cognitoConfirmSignUp, cognitoResendCode, cognitoLogin,
 } from "./api.js";
+import { mapDeliveryQueue, formatEta } from "./deliveryQueue.js";
 
 const FONTS = `@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,600&family=Inter:wght@400;500;600&display=swap');`;
 
@@ -360,7 +361,7 @@ function OrderCard({ order }) {
 
 // ─── DELIVERY PANEL ──────────────────────────────────────────────────────────
 
-function DeliveryPanel({ token }) {
+function DeliveryPanel({ token, userEmail }) {
   const [queue,   setQueue]   = useState([]);
   const [loading, setLoading] = useState(true);
   const [error,   setError]   = useState("");
@@ -370,22 +371,27 @@ function DeliveryPanel({ token }) {
     setLoading(true);
     try {
       const data = await getDeliveryQueue(token);
-      setQueue(Array.isArray(data) ? data : data.orders ?? data.data ?? []);
+      setQueue(mapDeliveryQueue(data, userEmail));   // reads data.pendingOrder
     } catch (e) { setError(e.message); }
     finally { setLoading(false); }
   }
 
   useEffect(() => { load(); }, []);
 
+  // id is the delivery's _id. Errors (e.g. 409 "Order already assigned") show the server's message.
   async function handleAccept(id) {
+    setError(""); setSuccess("");
     try { await acceptOrder(id, token); setSuccess("Order accepted!"); load(); }
-    catch (e) { setError(e.message); }
+    catch (e) { setError(e.message); load(); }
   }
 
   async function handleComplete(id) {
+    setError(""); setSuccess("");
     try { await deliveryComplete(id, token); setSuccess("Delivery complete!"); load(); }
-    catch (e) { setError(e.message); }
+    catch (e) { setError(e.message); load(); }
   }
+
+  const row = { display: "flex", justifyContent: "space-between", fontFamily: "Inter", fontSize: 12, color: "#6B7280", marginBottom: 4 };
 
   return (
     <div style={{ padding: "20px 20px 100px" }}>
@@ -402,24 +408,26 @@ function DeliveryPanel({ token }) {
           <div style={{ fontSize: 40, marginBottom: 10 }}>📭</div>
           <div style={{ fontFamily: "Fraunces, serif", fontSize: 16, color: "#0D3D2B" }}>No pending deliveries</div>
         </div>
-      ) : queue.map(order => (
-        <div key={order._id} style={{ background: "#fff", borderRadius: 14, border: "1px solid #EDE9E3", padding: "14px 16px", marginBottom: 10 }}>
+      ) : queue.map(d => (
+        <div key={d.id} style={{ background: "#fff", borderRadius: 14, border: "1px solid #EDE9E3", padding: "14px 16px", marginBottom: 10 }}>
           <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <div style={{ fontFamily: "Fraunces, serif", fontSize: 14, fontWeight: 600, color: "#0D3D2B" }}>Order #{(order._id || "").slice(-6).toUpperCase()}</div>
-            <Badge text={order.status} color="#E8A020" />
+            <div style={{ fontFamily: "Fraunces, serif", fontSize: 14, fontWeight: 600, color: "#0D3D2B" }}>Delivery #{d.id.slice(-6).toUpperCase()}</div>
+            <Badge text={d.assignedTo ? (d.mine ? "assigned to you" : "assigned") : "pending"} color={d.assignedTo ? "#3B8BD4" : "#E8A020"} />
           </div>
-          <div style={{ fontFamily: "Inter", fontSize: 12, color: "#6B7280", marginBottom: 10 }}>
-            {formatNGN(order.totalPrice)} · {order.food?.length || 0} item(s)
-          </div>
+          <div style={row}><span>Address</span><span style={{ color: "#374151" }}>{d.address || "—"}</span></div>
+          <div style={row}><span>Estimated time</span><span style={{ color: "#374151" }}>{formatEta(d.eta) || "—"}</span></div>
+          <div style={row}><span>Total</span><span style={{ fontWeight: 600, color: "#0D3D2B" }}>{formatNGN(d.totalPrice)}</span></div>
+          <div style={row}><span>Pay on delivery</span><span style={{ color: "#374151" }}>{d.payOnDelivery ? "Yes" : "No"}</span></div>
+          <div style={{ ...row, marginBottom: 10 }}><span>Assigned</span><span style={{ color: "#374151" }}>{d.assignedTo ? (d.mine ? "Yes, to you" : `Yes, to ${d.assignedTo}`) : "No"}</span></div>
           <div style={{ display: "flex", gap: 8 }}>
-            {order.status === "pending" && (
-              <button onClick={() => handleAccept(order._id)}
+            {d.canAccept && (
+              <button onClick={() => handleAccept(d.id)}
                 style={{ flex: 1, padding: "8px", background: "#0D3D2B", color: "#fff", border: "none", borderRadius: 8, fontFamily: "Inter", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>
                 Accept delivery
               </button>
             )}
-            {order.status === "accepted" && (
-              <button onClick={() => handleComplete(order._id)}
+            {d.canComplete && (
+              <button onClick={() => handleComplete(d.id)}
                 style={{ flex: 1, padding: "8px", background: "#1D9E75", color: "#fff", border: "none", borderRadius: 8, fontFamily: "Inter", fontWeight: 600, fontSize: 12, cursor: "pointer" }}>
                 Mark delivered
               </button>
@@ -503,7 +511,7 @@ export default function App() {
 
   async function handleAddToCart(food) {
     if (activeToken) {
-      try { await addToCart({ foodId: food._id }, activeToken); } catch {}
+      try { await addToCart({ ids: [food._id] }, activeToken); } catch {}   // 401 -> request() runs the session-expired handler
     }
     setCart(c => {
       const ex = c.find(i => i._id === food._id);
@@ -731,7 +739,7 @@ export default function App() {
         )}
 
         {/* ── Delivery view (agents only) ── */}
-        {view === "delivery" && isAgent && <DeliveryPanel token={activeToken} />}
+        {view === "delivery" && isAgent && <DeliveryPanel token={activeToken} userEmail={user?.email} />}
 
         {/* ── Floating cart button ── */}
         {!isAgent && cartCount > 0 && view === "menu" && (
