@@ -49,6 +49,13 @@ const OrderSchema = new mongoose.Schema({
     assignedTo:{
         type: String,
         required: true
+    },
+    // Idempotency key: the buy-food correlationId, or the SQS MessageId when a message has none.
+    // A redelivered ORDER message hits the unique index instead of creating a second order.
+    correlationId: {
+        type: String,
+        unique: true,
+        sparse: true
     }
 },{
     timestamps: true

@@ -21,6 +21,16 @@ login() { curl -fsS -X POST "$G/meal-api/v2/auth/login" -H 'Content-Type: applic
 CUST=$(login cust@test.com); AGENT=$(login agent@test.com)
 echo "4) logins ok"
 
+echo "4b) /me and the /:id ownership check"
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+ME=$(curl -fsS "$G/meal-api/v2/auth/me" -H "Authorization: Bearer $CUST" | j 'o.user.email')
+[ "$ME" = cust@test.com ] && echo "  /me -> $ME" || { echo "  FAIL /me returned '$ME'"; exit 1; }
+AGENT_ID=$(curl -fsS "$G/meal-api/v2/auth/me" -H "Authorization: Bearer $AGENT" | j 'o.user._id')
+c=$(code "$G/meal-api/v2/auth/$AGENT_ID" -H "Authorization: Bearer $CUST")
+[ "$c" = 403 ] && echo "  customer reading the agent's /:id -> 403" || { echo "  FAIL customer reading the agent's /:id -> $c (expected 403)"; exit 1; }
+c=$(code "$G/meal-api/v2/auth/me")
+[ "$c" = 401 ] && echo "  /me without a token -> 401" || { echo "  FAIL /me without a token -> $c (expected 401)"; exit 1; }
+
 IDS=$(curl -fsS "$G/meal-api/v2/food/get-food" | j 'JSON.stringify(Object.values(o.food[0]).flatMap(g=>Object.values(g)).slice(0,2).map(f=>f._id))')
 echo "5) buy-food with ids $IDS (4 concurrent orders to prove reply matching)"
 for i in 1 2 3 4; do

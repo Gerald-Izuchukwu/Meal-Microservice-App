@@ -23,6 +23,13 @@ const DeliverySchema = new mongoose.Schema({
     Delivered: {
         type: Boolean,
         required: true
+    },
+    // Idempotency key: the order's correlationId, or the SQS MessageId when a message has none.
+    // A redelivered DELIVERY message hits the unique index instead of creating a second record.
+    correlationId: {
+        type: String,
+        unique: true,
+        sparse: true
     }
 })
 

@@ -12,7 +12,14 @@ const calcDeliveryTime = (timestamp, hoursToAdd, minutesToAdd)=>{
 
 
 // queue-driven now: called by the ORDER consumer (started in app.js), no longer an HTTP handler
-const handleOrderMessage = async({dataToSend, user, correlationId})=>{
+const isDuplicateKey = (err)=> err && err.code === 11000
+
+// Idempotent: SQS is at-least-once, so the same ORDER message can arrive more than once.
+// The idempotency key is stored on the order (unique index). On a duplicate no new order is created;
+// the existing one is re-forwarded, so a crash between "order saved" and "messages sent" still completes.
+// Re-forwarding is safe: delivery dedups on the same key, and product ignores replies nobody waits for.
+const handleOrderMessage = async({dataToSend, user, correlationId}, messageId)=>{
+    const key = correlationId || messageId
     const {food, timestamp} = dataToSend
     const estimatedDeliveryTime = calcDeliveryTime(timestamp, 1, 45)
     let totalPrice = 0
@@ -30,10 +37,19 @@ const handleOrderMessage = async({dataToSend, user, correlationId})=>{
         delivered: false,
         isCanceled: false,
         isAssigned: false,
-        assignedTo: 'none'
+        assignedTo: 'none',
+        correlationId: key
     }
-    const created = await Order.create(order)
-    await sendToDelivery({order})                       // delivery service creates the Delivery record
+    await Order.init() // make sure the unique index exists before the first insert
+    let created
+    try {
+        created = await Order.create(order)
+    } catch (err) {
+        if (!isDuplicateKey(err)) throw err
+        console.log(`ORDER message ${key} already processed, not creating a second order`)
+        created = await Order.findOne({correlationId: key})
+    }
+    await sendToDelivery({order, correlationId: key})   // delivery service creates the Delivery record
     await sendToProduct({data: created, correlationId}) // reply to the waiting buyFood request
 }
 

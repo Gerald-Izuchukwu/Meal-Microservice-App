@@ -123,10 +123,30 @@ const login = async(req, res)=>{
     }
 }
 
+// GET /me: the signed-in user's profile. Looked up by the token's email, or by the Cognito sub that the
+// post-confirmation Lambda stores as cognitoSub. The password hash is never returned.
+const getMe = async(req, res)=>{
+    try {
+        const {email, sub} = req.user
+        const filters = []
+        if (email) filters.push({email})
+        if (sub) filters.push({cognitoSub: sub})
+        if (!filters.length) return res.status(401).send('Token has no email or sub')
+        const user = await User.findOne({$or: filters}).select('-password').lean()
+        if(!user){
+            return res.status(404).send('No profile found for this account')
+        }
+        return res.status(200).json({user})
+    } catch (error) {
+        console.log(error);
+        return res.status(500).send('Internal server Error')
+    }
+}
+
 const getUserByID = async(req, res)=>{
     try {
         const id = req.params.id
-        const user = await User.findById(id)
+        const user = await User.findById(id).select('-password')
         if(!user){
             console.log('No user found');
             return res.status(400).send('No user found')
@@ -165,7 +185,8 @@ const updatePassword = async(req, res)=>{
             runValidators: true
         },)
 
-            return res.status(200).json({"password updated": user})
+            const {password, ...safeUser} = updatedUser.toObject() // never return the hash
+            return res.status(200).json({"password updated": safeUser})
 
     } catch (error) {
         console.log(error);
@@ -213,6 +234,7 @@ const signOut = (req, res) => {
     }
 }
 module.exports = {
+    getMe,
     register, saveUser, callSaveUser, 
     login, getUserByID, resetPassword, 
     updatePassword, signOut,

@@ -8,7 +8,7 @@ const consumeDeliveries = (handler) => {
       try {
         const r = await sqs.send(new ReceiveMessageCommand({ QueueUrl, MaxNumberOfMessages: 5, WaitTimeSeconds: 20 }));
         for (const m of r.Messages || []) {
-          await handler(JSON.parse(m.Body));
+          await handler(JSON.parse(m.Body), m.MessageId);
           await sqs.send(new DeleteMessageCommand({ QueueUrl, ReceiptHandle: m.ReceiptHandle }));
         }
       } catch (e) {

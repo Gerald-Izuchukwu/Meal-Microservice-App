@@ -41,10 +41,15 @@ const acceptToDeliverOrder = async(req, res)=>{
 
 }
 
-function startDeliveryConsumer() {
-    consumeDeliveries(async ({ order }) => {
-        console.log("Consuming from DELIVERY queue");
-        const { paymentOnDelivery, estimatedDeliveryTime, assignedTo, delivered, address } = order;
+// Idempotent: SQS is at-least-once. The key (order correlationId, else SQS MessageId) is stored on the
+// Delivery record with a unique index; a duplicate is logged and treated as done, so the consumer deletes it.
+// Returns true when a record was created, false for a duplicate.
+async function handleDeliveryMessage({ order, correlationId }, messageId) {
+    console.log("Consuming from DELIVERY queue");
+    const key = correlationId || messageId;
+    const { paymentOnDelivery, estimatedDeliveryTime, assignedTo, delivered, address } = order;
+    await Delivery.init(); // make sure the unique index exists before the first insert
+    try {
         await Delivery.create({
             Order: order,
             PaymentOnDelivery: paymentOnDelivery,
@@ -52,9 +57,21 @@ function startDeliveryConsumer() {
             DeliveredBy: assignedTo,
             Address: address,
             Delivered: delivered,
+            correlationId: key,
         });
-        console.log("Delivery Saved to Database");
-    });
+    } catch (err) {
+        if (err && err.code === 11000) {
+            console.log(`DELIVERY message ${key} already processed, not creating a second record`);
+            return false;
+        }
+        throw err;
+    }
+    console.log("Delivery Saved to Database");
+    return true;
+}
+
+function startDeliveryConsumer() {
+    consumeDeliveries(handleDeliveryMessage);
 }
 
 const saveOrderToDatabase = async(req,res)=>{
@@ -95,4 +112,4 @@ const deliveryComplete = async(req, res)=>{
     }
 }    
 
-module.exports = { getPendingOrder, saveOrderToDatabase, deliveryComplete, acceptToDeliverOrder, startDeliveryConsumer }
+module.exports = { getPendingOrder, saveOrderToDatabase, deliveryComplete, acceptToDeliverOrder, startDeliveryConsumer, handleDeliveryMessage }
