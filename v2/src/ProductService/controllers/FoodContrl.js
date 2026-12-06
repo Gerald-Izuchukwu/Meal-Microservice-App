@@ -16,7 +16,8 @@ const waitForReply = (id, ms = 25000)=> new Promise((resolve)=>{
 
 const buyFood =async(req, res)=>{
     try {
-        const {ids} = req.body;
+        const {ids} = req.body || {};
+        if(!Array.isArray(ids) || ids.length === 0) return res.status(400).send('No items to order') // was: 200 with an empty order
         const soup = await Soup.find({_id: {$in: ids}})
         const swallow = await Swallow.find({_id: {$in: ids}})
         const snacks = await Snacks.find({_id: {$in: ids}})
@@ -42,143 +43,82 @@ const buyFood =async(req, res)=>{
         if(!data) return res.status(202).json({msg: "Order received, still processing"})
         return res.status(200).json({data})            // same shape as before: {data: order}
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)
     }
 
 }
 
+// type in the request -> model + canonical type stored on the item. "Drink" is an alias for "Drinks".
+const ADD_FOOD_TYPES = {
+    Dish: {model: Dish, type: "Dish"},
+    Soup: {model: Soup, type: "Soup"},
+    Swallow: {model: Swallow, type: "Swallow"},
+    SingleFood: {model: SingleFood, type: "SingleFood"},
+    Snacks: {model: Snacks, type: "Snacks"},
+    Protien: {model: Protien, type: "Protien"},
+    Drinks: {model: Drinks, type: "Drinks"},
+    Drink: {model: Drinks, type: "Drinks"},
+}
+const isBlank = (v)=> v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
+
 const addFood = async(req, res)=>{
     try {
-        const {name, description, type, discount,  price} = req.body
-        console.log(req.body);
+        const {name, description, type, discount, price} = req.body || {}
 
-        if(type === "Dish"){
-            if(!(name, description, price, type)){
-                return res.status(400).send('Please enter all required fields')
-            }else{
-                const newDish = await Dish.create({
-                    name, description, price, discount
-                })
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newDish
-                })
-            }
-        }else if (type === "Soup"){
-            if(!(name,  price, type)){
-                return res.status(400).send('Please enter all required fields')
-            }else{
-                const newSoup = new Soup({
-                    name,  price, type
-                })
-                const soup = await newSoup.save()
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newSoup
-                })
-            }
-        }else if (type === "Swallow"){
-            if(!(name,  price, type)){
-                return res.status(400).send('Please enter all required fields')
-        
-            }else{
-                const newSwallow = new Swallow({
-                    name,  price, type
-                })
-                const swallow = await newSwallow.save()
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newSwallow
-                })
-            }
-        }else if (type === "SingleFood"){
-            if(!(name,  price, type)){
-                return res.status(400).send('Please enter all required fields')
+        // required: name, price, type for every type; description too for Dish
+        const missing = ['name', 'price', 'type'].filter((f)=> isBlank((req.body || {})[f]))
+        if (type === "Dish" && isBlank(description)) missing.push('description')
+        if (missing.length) {
+            return res.status(400).send(`Please enter all required fields: missing ${missing.join(', ')}`)
+        }
+        // price: a number >= 0 (a numeric string from a form input is accepted and stored as a number)
+        const priceNum = typeof price === 'number' ? price : (typeof price === 'string' ? Number(price) : NaN)
+        if (!Number.isFinite(priceNum) || priceNum < 0) {
+            return res.status(400).send('price must be a number >= 0')
+        }
 
-            } else{
-                const newSingleFood = new SingleFood({
-                    name,  price, type
-                })
-                const singleFood = await newSingleFood.save()
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newSingleFood
-                })
-            }
-        }else if (type === "Snacks"){
-            if(!(name,  price, type)){
-                return res.status(400).send('Please enter all required fields')
-        
-            }else{
-                const newSnacks = new Snacks({
-                    name,  price, type
-                })
-                const snacks = await newSnacks.save()
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newSnacks
-                })
-            }
-        }else if (type === "Protien"){
-            if(!(name,  price, type)){
-                return res.status(400).send('Please enter all required fields')
-        
-            }else{
-                const newProtien = new Protien({
-                    name,  price, type
-                })
-                const protien = await newProtien.save()
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newProtien
-                })
-            }
-        }else if (type === "Drink"){
-            if(!(name,  price, type)){
-                return res.status(400).send('Please enter all required fields')
-            }else{
-                const newDrink = new Drinks({
-                    name,  price, type
-                })
-                const drink = await newDrink.save()
-                res.status(201).json({
-                    status: "Success",
-                    message: "Food Created Successfully",
-                    food: newDrink
-                })
-            }
-        }else{
-            res.status(400).json({
+        const entry = ADD_FOOD_TYPES[type]
+        if (!entry) {
+            return res.status(400).json({
                 status: "Bad Request",
                 mesage : "type field incorrectly filled"
             })
         }
 
+        // Dish also stores description and discount; every item stores its canonical type
+        const doc = entry.type === "Dish"
+            ? {name, description, price: priceNum, discount, type: "Dish"}
+            : {name, price: priceNum, type: entry.type}
+        const created = await entry.model.create(doc)
+        return res.status(201).json({
+            status: "Success",
+            message: "Food Created Successfully",
+            food: created
+        })
     } catch (error) {
+        if (['CastError', 'ValidationError'].includes(error.name)) return res.status(400).send(error.name === 'CastError' ? `Invalid ${error.path}` : error.message) // bad input -> 400, not 500
+        if (error.code === 11000) return res.status(409).send('A food with this name or description already exists') // duplicate Dish -> 409, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)
     }
 
 }
 
+// One cart per user, keyed on the signed-in user's email. A second add updates the same cart.
 const addToCart = async(req, res)=>{
     try {
-        const user_id = req.user
-        const {ids} = req.body
-        if(!ids){
-            return res.send('No items to add to Cart')
-        }else{
-            const newCart = new Cart({"name": user_id, ids})
-            const cart = await newCart.save()
-            return res.send("item added to cart")
+        const {ids} = req.body || {}
+        if(!Array.isArray(ids) || ids.length === 0){
+            return res.status(400).send('No items to add to Cart')
         }
+        await Cart.findOneAndUpdate(
+            {name: req.user.email},
+            {$addToSet: {cart: {$each: ids}}},
+            {upsert: true, new: true, runValidators: true}
+        )
+        return res.status(200).send("item added to cart")
     } catch (error) {
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)  
@@ -215,11 +155,10 @@ const getFood = async(req, res)=>{
 const getFoodBasedOnType = async (req, res) => {
     try {
         const { type } = req.query;
-        const formatedType = type.toLowerCase()
-
-        if (!type) {
+        if (typeof type !== 'string' || !type) {
             return res.status(400).send('Please provide a valid food type');
         }
+        const formatedType = type.toLowerCase()
 
         let foods;
 
@@ -267,6 +206,9 @@ const getAFood = async (req, res) => {
 
         const { id } = req.params;
         const {type} = req.query
+        if (typeof type !== 'string' || !type) {
+            return res.status(400).send('Please provide a valid food type');
+        }
         let foodModel;
 
         switch (type) {
@@ -299,11 +241,12 @@ const getAFood = async (req, res) => {
 
         if (!food) {
             console.log(`Couldn't find that ${type}`);
-            return res.status(400).send(`No ${type} found`);
+            return res.status(404).send(`No ${type} found`);
         }
 
         return res.status(200).json({ food });
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message);
     }
@@ -315,6 +258,9 @@ const updateFood = async(req, res)=>{
         // const type = req.body.type
         const {id} = req.params
         const {type} = req.query
+        if (typeof type !== 'string' || !type) {
+            return res.status(400).send('Please provide a valid food type');
+        }
         let food
         let foodModel;
 
@@ -362,6 +308,7 @@ const updateFood = async(req, res)=>{
             Food: updatedFood
         })
     } catch (error) {
+        if (['CastError', 'ValidationError'].includes(error.name)) return res.status(400).send(error.name === 'CastError' ? `Invalid ${error.path}` : error.message) // bad input -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message)
     }
@@ -371,6 +318,9 @@ const deleteFood = async (req, res) => {
     try {
         const { id } = req.params;
         const {type} = req.query
+        if (typeof type !== 'string' || !type) {
+            return res.status(400).send('Please provide a valid food type');
+        }
         let foodModel;
 
         switch (type) {
@@ -403,11 +353,12 @@ const deleteFood = async (req, res) => {
 
         if (!food) {
             console.log(`Couldn't find that ${type}`);
-            return res.status(400).send(`No ${type} found`);
+            return res.status(404).send(`No ${type} found`);
         }
 
         return res.status(200).json({ food });
     } catch (error) {
+        if (error.name === 'CastError') return res.status(400).send(`Invalid ${error.path}`) // malformed id/value -> 400, not 500
         console.log(error);
         return res.status(500).send('Internal Server Error ' + error.message);
     }
@@ -418,6 +369,9 @@ const deleteFood = async (req, res) => {
 const getDiscountedFood = async (req, res) => { //work on this, discounted food should not have type
     try {
         const { type } = req.query;
+        if (typeof type !== 'string' || !type) {
+            return res.status(400).send('Please provide a valid food type');
+        }
         const formatedType = type.toLowerCase()
         let foodModel;
 
