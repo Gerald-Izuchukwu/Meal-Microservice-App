@@ -387,25 +387,25 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 | Method | Path | Auth | Role |
 |---|---|---|---|
 | GET | `/health` | none | – |
-| GET | `/getPendingOrder` | yes | `delivery-agent` |
-| PUT | `/acceptOrder/:id` | yes | `delivery-agent` |
-| POST | `/deliveryComplete/:id` | yes | `delivery-agent` |
+| GET | `/getPendingOrder` | yes | `delivery-agent`. Per delivery: `_id`, `Address`, `EstimatedDeliveryTime`, `PaymentOnDelivery`, `Delivered`, `DeliveredBy`, and `Order.totalPrice`/`isAssigned`/`assignedTo` only (no customer email, no food items) |
+| PUT | `/acceptOrder/:id` | yes | `delivery-agent`. **409** "Order already assigned" if another agent has it; the same agent again gets 200. Unknown id: **404** |
+| POST | `/deliveryComplete/:id` | yes | `delivery-agent` (the assigned one). Returns the same limited fields as `/getPendingOrder`. Unknown id: **404** |
 | POST | `/saveOrder` | yes | any |
 
-**User-auth** (`/meal-api/v2/auth`, `src/UserAuthService/routes/userRoutes.js`). `/me` and `/:id` use the same `AUTH_MODE` middleware as product and delivery (Cognito on AWS, legacy locally). The other routes are legacy flows, used by the UI only when no Cognito client ID is configured.
+**User-auth** (`/meal-api/v2/auth`, `src/UserAuthService/routes/userRoutes.js`). `/me` and `/:id` use the same `AUTH_MODE` middleware as product and delivery (Cognito on AWS, legacy locally). `/register`, `/saveuser`, `/login` and `/resetpassword` are the legacy flow: they exist **only when `AUTH_MODE=legacy`** (the local stack). In any other mode (Cognito on AWS) they answer exactly like an unknown route (404 `Cannot <METHOD> <path>`), via the `legacyOnly` middleware. The UI only calls them in legacy mode, and the post-confirmation Lambda never calls the auth service.
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | GET | `/health` | none | |
-| POST | `/register` | none | creates the user, sends it to the USER queue, emails through SES |
-| GET / POST | `/saveuser` | none | reads the USER queue and saves verified users |
-| POST | `/login` | none | returns a legacy HS256 `access_token` |
-| POST | `/resetpassword` | none | |
+| POST | `/register` | none (legacy only) | 400 unless `name` is non-empty, `email` is valid (trimmed, lower-cased) and `password` has 8+ characters. `role` may be `user` or `delivery-agent`; anything else, including `admin`, becomes `user`. The password is bcrypt-hashed **before** the user goes to the USER queue, then SES verification starts |
+| GET / POST | `/saveuser` | none (legacy only) | reads the USER queue and saves verified users; the queued hash is stored as is (hashed exactly once) |
+| POST | `/login` | none (legacy only) | returns a legacy HS256 `access_token`. The email is trimmed and matched case-insensitively (exact match first, then an escaped, anchored regex, so `a.*@x.com` only matches that literal text). The token carries the stored email exactly as in the database |
+| POST | `/resetpassword` | none (legacy only) | always 200 "If an account exists for this email, a reset link has been sent." (400 without an email). The mail is sent only for a known account; unknown emails and send failures are logged server-side only |
 | DELETE | `/logout` | none | |
 | GET | `/me` | yes | the caller's profile from the `users` collection, found by token email (or Cognito `sub` → `cognitoSub`). 404 if no profile. Password hash never returned |
-| GET / PUT | `/:id` | yes | the same user or `admin`, else **403** (also for unknown ids). Get user / update password |
+| GET / PUT | `/:id` | yes | the same user (email compared case-insensitively) or `admin`, else **403** (also for unknown ids). Get user / update password. Admin with an unknown id: **404** "No user found" |
 
-**Order** (`/meal-api/v2/order`): `/health`, `/myOrders`, `/myOrders/:id`, `/receivedOrder/:id`, `/getPendingOrder` exist in code with the legacy `isAuthenticated`, but **are not routed by the ALB**. On AWS the order service is reachable only through the `ORDER` queue.
+**Order** (`/meal-api/v2/order`): `/health`, `/myOrders`, `/myOrders/:id`, `/receivedOrder/:id`, `/getPendingOrder` exist in code with the legacy `isAuthenticated` (HS256; a missing header, missing Bearer token or invalid/expired token gives **401**), but **are not routed by the ALB**. A missing order, or another user's order, gives **404** "No order found". On AWS the order service is reachable only through the `ORDER` queue.
 
 ---
 
@@ -425,7 +425,7 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 
 **ID token as Bearer.** The UI and `smoke-test-aws.sh` send `AuthenticationResult.IdToken`, not the access token, because the ID token carries `email`, `name` and `cognito:groups`. The UI refreshes it with `REFRESH_TOKEN_AUTH`. Token lifetimes: ID/access 30 min, refresh 7 days.
 
-**Status codes.** A missing, malformed, expired or tampered token gives **401**. A valid token with the wrong role gives **403**. Tokens are never logged; only the error name is.
+**Status codes.** A missing, malformed, expired or tampered token gives **401** in every service, the order service included. A valid token with the wrong role gives **403**. A missing record gives **404**: `GET /auth/:id`, `PUT /auth/:id` ("No user found"), `GET` and `DELETE /food/:id` ("No <type> found"), `GET`/`PUT`/`DELETE /order/myOrders/:id` ("No order found", also for another user's order), and `PUT /delivery/acceptOrder/:id` / `POST /delivery/deliveryComplete/:id` ("No order found or order might have been deleted"). A malformed id gives **400** "Invalid _id". A missing `?type=` on any `/food` route that needs it, `DELETE /food/:id` included, gives **400** "Please provide a valid food type". Tokens are never logged; only the error name is. New Dish items are saved with `type: "Dish"`.
 
 **The user service after Cognito.** Cognito owns sign-in: credentials, sign-up, email verification and groups. The user service exposes `GET /meal-api/v2/auth/me` for the caller's own profile, and restricts `GET` and `PUT /meal-api/v2/auth/:id` to the owner or an admin (403 otherwise). Self-signups can only ever get `user`; admins add other groups. The post-confirmation Lambda writes the profile (`email`, `name`, `role: user`, `cognitoSub`, no password) to the `users` collection in `auth_db`, which is the same collection the user service's `User` model uses. The user-auth service still runs and is still routed. It provides health, the legacy register → USER queue → `/saveuser` → login flow (for the local stack and the UI's legacy mode), and the user profile records, readable through `GET /me` (and `GET /:id` for the owner or an admin). The auth service now has `AUTH_MODE`, `COGNITO_USER_POOL_ID` and `COGNITO_APP_CLIENT_ID` in SSM like product and delivery. Cognito-seeded test users have no Lambda-created profile, so on AWS `/me` relies on the profiles `seed-aws.sh` creates for the same emails.
 
@@ -463,6 +463,13 @@ Target groups are `target_type = "ip"`, healthy on HTTP 200–299, with 30 s der
 ---
 
 ## 13. Known issues and next steps
+
+### Known limitations
+
+- `POST /meal-api/v2/auth/resetpassword` answers more slowly for a known email (it makes the SES call), and `POST /meal-api/v2/auth/login` timing differs between known and unknown users. Both only affect the legacy flow, which is disabled outside `AUTH_MODE=legacy`.
+
+### Next steps
+
 
 - [ ] Move the UI to **S3 + CloudFront** and drop the `ui` ECS service, target group and Cloud Map entry
 - [ ] User service: migrate SES from **aws-sdk v2 to v3** (`src/UserAuthService/utils/aws.js` uses `aws-sdk` ^2)
