@@ -43,78 +43,9 @@ v2 is the cloud-native rewrite of the meal ordering app ("Chop Chop"). It runs o
 
 ## 2. Architecture
 
-```mermaid
-flowchart LR
-    user([Browser])
+### Version 2 — ECS Fargate, S3 + CloudFront, SQS, Cognito
+![v2 architecture](docs/meal-app-v2-architecture-dark.gif)
 
-    subgraph AWS["AWS us-east-1"]
-        cognito["Cognito user pool<br/>groups: user, admin, delivery-agent"]
-        cf["CloudFront<br/>HTTPS, *.cloudfront.net"]
-        s3[("S3 meal-app-ui-&lt;account&gt;<br/>private, OAC")]
-
-        subgraph VPC["VPC 10.0.0.0/16"]
-            subgraph Public["Public subnets x2"]
-                alb["ALB meal-app-alb<br/>HTTP :80"]
-                nat["NAT gateway + EIP"]
-            end
-
-            subgraph Private["Private subnets x2 (ECS Fargate ARM64)"]
-                auth["user-auth :9602"]
-                product["product :9601<br/>exactly 1 task"]
-                order["order :9600<br/>queue only, no route"]
-                delivery["delivery :9603"]
-                lambda["post-confirmation Lambda"]
-            end
-
-            subgraph DB["DB subnets x2"]
-                docdb[("DocumentDB<br/>meal-app-cluster")]
-            end
-        end
-
-        subgraph SQS["SQS (each queue has a DLQ)"]
-            qorder["meal-app-order-queue"]
-            qproduct["meal-app-product-queue"]
-            qdelivery["meal-app-delivery-queue"]
-            quser["meal-app-user-queue"]
-            dlq["meal-app-*-dlq"]
-        end
-
-        ssm["SSM Parameter Store<br/>/meal-app/*"]
-        cloudmap["Cloud Map<br/>mealapp.local"]
-        ecr["ECR repos, tag v2"]
-        cw["CloudWatch Logs<br/>/ecs/meal-app/*"]
-    end
-
-    user -->|HTTPS| cf
-    cf -->|"default: UI files (OAC)"| s3
-    cf -->|"/meal-api/v2/* over HTTP"| alb
-    user -->|SignUp / InitiateAuth| cognito
-    alb -->|"/meal-api/v2/auth/* (10)"| auth
-    alb -->|"/meal-api/v2/food/* (20)"| product
-    alb -->|"/meal-api/v2/delivery/* (30)"| delivery
-    alb -.->|"anything else"| nf404["fixed 404"]
-
-    product -->|send order| qorder
-    qorder --> order
-    order -->|reply + correlationId| qproduct
-    qproduct --> product
-    order -->|forward order| qdelivery
-    qdelivery --> delivery
-    auth <--> quser
-    qorder -.->|after maxReceiveCount| dlq
-    qdelivery -.-> dlq
-
-    cognito -->|post confirmation| lambda
-    lambda --> docdb
-    lambda --> ssm
-    auth & product & order & delivery --> docdb
-
-    ssm -.->|ECS secrets| auth & product & order & delivery
-    ecr -.->|image pull via NAT| Private
-    Private -.-> cw
-    Private -.-> cloudmap
-    Private -->|egress| nat
-```
 
 **nginx is not part of the AWS deployment.** On AWS the ALB does the path routing straight to the target groups. nginx is used only by the local docker-compose stack (`local-test/gateway.local.conf`). The `Nginx/` folder (`Nginx/Dockerfile`, `Nginx/nginx-gateway.conf`) holds the old ECS gateway config, which uses Cloud Map names such as `auth.mealapp.local:9602`. Nothing in Terraform deploys it.
 

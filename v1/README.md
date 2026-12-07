@@ -45,43 +45,7 @@ Four Node.js (Express) microservices, each with its own MongoDB database, talkin
 - The GitHub Actions workflows were moved out of `.github/workflows/` into `v1/workflows/` (commit `bd3ee45`), so **GitHub no longer runs them**.
 
 ## 3. Architecture
-
-```mermaid
-flowchart LR
-    U[User / Browser / UI] -->|HTTPS 443| NX
-
-    subgraph EC2["Ubuntu EC2 (us-east-1), single host"]
-        NX["nginx on the host<br/>Certbot / Let's Encrypt SSL<br/>meal-app.run.place"]
-        AUTH["UserAuth :9602"]
-        PROD["Product :9601"]
-        ORD["Order :9600<br/>(not exposed)"]
-        DEL["Delivery :9603"]
-        MQ[("RabbitMQ :5672<br/>mgmt :15672")]
-        DB[("MongoDB :27017")]
-    end
-
-    SES["Amazon SES<br/>(email verification, reset mail)"]
-
-    NX -->|/auth/| AUTH
-    NX -->|/products/| PROD
-    NX -->|/delivery/| DEL
-    NX -.->|/rabbitmq/ private IPs only| MQ
-
-    PROD -->|HTTP POST /placeOrder| ORD
-    PROD -->|HTTP GET /myOrders...| ORD
-    ORD -->|HTTP POST /saveOrder| DEL
-
-    AUTH <-->|USER queue| MQ
-    PROD <-->|ORDER / PRODUCT queues| MQ
-    ORD <-->|ORDER / PRODUCT / DELIVERY| MQ
-    DEL <-->|DELIVERY queue| MQ
-
-    AUTH --> DB
-    PROD --> DB
-    ORD --> DB
-    DEL --> DB
-    AUTH --> SES
-```
+![v2 architecture](docs/meal-app-v1-architecture-dark.gif)
 
 **HTTP through the gateway (public).** The host nginx (`meal-app.run.place.conf`) rewrites short public paths to the internal ones:
 
