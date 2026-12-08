@@ -1,5 +1,5 @@
 resource "aws_iam_role" "ecs_task_execution_role" {
-  name = "ecs_task_execution_role"
+  name = "meal-app-ecs-task-execution-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -26,7 +26,7 @@ resource "aws_iam_role_policy_attachment" "read_ecs_secret" {
 
 # ECS TASK IAM ROLE AND POLICIES
 resource "aws_iam_role" "ecs_task_role" {
-  name = "ecs_task_role"
+  name = "meal-app-ecs-task-role"
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
